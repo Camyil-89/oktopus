@@ -27,6 +27,8 @@ type ProxyRuntimePollContextValue = {
   accessLogSuspicious: ProxyAccessLogSuspiciousCounts | null;
   /** Меняется при каждом успешном poll (в т.ч. обновление probe). */
   pollTick: number;
+  /** Немедленный опрос runtime (вне интервала). */
+  pollNow: () => Promise<void>;
 };
 
 const ProxyRuntimePollContext = createContext<ProxyRuntimePollContextValue | null>(
@@ -58,6 +60,16 @@ export function ProxyRuntimePollProvider({ children }: { children: ReactNode }) 
     setAccessLogSuspicious(st.access_log_suspicious ?? null);
     setPollTick((n) => n + 1);
   }, []);
+
+  const pollNow = useCallback(async () => {
+    try {
+      const st = await proxyApi.getProxyRuntimeStatus();
+      setStatusError(null);
+      applyStatus(st);
+    } catch (e) {
+      setStatusError(e);
+    }
+  }, [applyStatus]);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,8 +105,9 @@ export function ProxyRuntimePollProvider({ children }: { children: ReactNode }) 
       runtimeById,
       accessLogSuspicious,
       pollTick,
+      pollNow,
     }),
-    [status, statusError, runtimeById, accessLogSuspicious, pollTick],
+    [status, statusError, runtimeById, accessLogSuspicious, pollTick, pollNow],
   );
 
   return (

@@ -196,7 +196,7 @@ export default function ManagePage() {
   const { t, localeTag, apiErrorMessage } = useTranslation();
   const formatApiError = useApiErrorMessage();
   const emDash = t("common.emDash");
-  const { status, statusError } = useProxyRuntimePoll();
+  const { status, statusError, pollNow } = useProxyRuntimePoll();
   const [dbInstances, setDbInstances] = useState<ProxyInstance[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -278,7 +278,7 @@ export default function ManagePage() {
         onClose={() => setCreateOpen(false)}
         onCreated={() => {
           void loadInstances();
-          void pollRuntime();
+          void pollNow();
         }}
       />
 

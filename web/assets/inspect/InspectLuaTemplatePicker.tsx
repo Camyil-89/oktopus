@@ -3,12 +3,17 @@
 import type { InspectLuaExample } from "@/assets/inspect/inspectLuaExample";
 import { useTranslation } from "@/contexts/LocaleContext";
 import { Select } from "antd";
-import type { FormInstance } from "antd";
 import { useMemo } from "react";
+
+/** Только поля, которые трогает picker — совместимо с FormInstance<ProxyInspectRuleDraft>. */
+export type InspectLuaTemplateForm = {
+  setFieldsValue: (values: { script?: string; name?: string }) => void;
+  getFieldValue: (name: "name" | "script") => unknown;
+};
 
 type InspectLuaTemplatePickerProps = {
   examples: InspectLuaExample[];
-  form: FormInstance<{ name?: string; script?: string }>;
+  form: InspectLuaTemplateForm;
   disabled?: boolean;
 };
 
