@@ -42,6 +42,12 @@ export type AccessLogExtra = {
     | Record<string, PolicyAnomalyCheck>
     | { items?: PolicyAnomalyItem[] }
     | (PolicyAnomalyCheck & { kind?: string });
+  inspect_suspicious?: {
+    detect?: boolean;
+    manual?: boolean;
+    rule_id?: string;
+    rule_name?: string;
+  };
   [inspectRuleId: string]: unknown;
 };
 
@@ -174,6 +180,7 @@ const RESERVED_ACCESS_LOG_EXTRA_KEYS = new Set([
   "gateway_error",
   "search",
   "policy_anomaly",
+  "inspect_suspicious",
 ]);
 
 export function accessLogInspectPayloads(

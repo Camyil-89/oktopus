@@ -14,6 +14,7 @@ export type ProxyAccessLogRow = {
   inspect_rule_id: string | null;
   denied_by: "acl" | "inspect" | "gateway" | null;
   decision_rule_ref?: string;
+  viewed?: boolean;
   extra: AccessLogExtra;
 };
 
@@ -27,7 +28,6 @@ export type ProxyAccessLogListResponse = {
 export type ListProxyAccessLogParams = {
   page?: number;
   page_size?: number;
-  instance_id?: string;
   id?: string;
   user?: string;
   source?: string;
@@ -36,14 +36,16 @@ export type ListProxyAccessLogParams = {
   search_only?: boolean;
   from?: string;
   to?: string;
-  action?: "0" | "1";
+  actions?: ("0" | "1")[];
   /** @deprecated используйте segment=errors */
   error_kind?: "any";
   segment?: AccessLogSegment;
-  attack_kind?: string;
+  attack_kinds?: string[];
   policy_anomaly_q?: string;
   decision_rule_ref?: string;
-  inspect_rule_id?: string;
+  inspect_rule_ids?: string[];
+  instance_ids?: string[];
+  unviewed_only?: boolean;
 };
 
 export type DeleteProxyAccessLogByPeriodPayload = {

@@ -153,6 +153,7 @@ func NewSquidEngine(access []SquidHTTPAccess, sslVerify []SquidSSLVerify, delayA
 		squidDelayAccess: delayAccess,
 		rateLimit:        rateLimit,
 		squidFast:        buildSquidFastPath(access),
+		usesDst:          usesDstRules(access, sslVerify),
 	}
 }
 

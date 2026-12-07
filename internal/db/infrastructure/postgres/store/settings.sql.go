@@ -12,7 +12,7 @@ import (
 )
 
 const getSettings = `-- name: GetSettings :one
-SELECT id, access_log_retention_days, reports_dashboard, created_at, updated_at
+SELECT id, access_log_retention_days, access_log_suspicious_retention_days, reports_dashboard, created_at, updated_at
 FROM settings
 ORDER BY created_at ASC
 LIMIT 1
@@ -24,6 +24,7 @@ func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
 	err := row.Scan(
 		&i.ID,
 		&i.AccessLogRetentionDays,
+		&i.AccessLogSuspiciousRetentionDays,
 		&i.ReportsDashboard,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -32,23 +33,30 @@ func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
 }
 
 const insertSettings = `-- name: InsertSettings :one
-INSERT INTO settings (id, access_log_retention_days, reports_dashboard)
-VALUES ($1, $2, $3)
-RETURNING id, access_log_retention_days, reports_dashboard, created_at, updated_at
+INSERT INTO settings (id, access_log_retention_days, access_log_suspicious_retention_days, reports_dashboard)
+VALUES ($1, $2, $3, $4)
+RETURNING id, access_log_retention_days, access_log_suspicious_retention_days, reports_dashboard, created_at, updated_at
 `
 
 type InsertSettingsParams struct {
-	ID                     uuid.UUID `json:"id"`
-	AccessLogRetentionDays int32     `json:"access_log_retention_days"`
-	ReportsDashboard       []byte    `json:"reports_dashboard"`
+	ID                               uuid.UUID `json:"id"`
+	AccessLogRetentionDays           int32     `json:"access_log_retention_days"`
+	AccessLogSuspiciousRetentionDays int32     `json:"access_log_suspicious_retention_days"`
+	ReportsDashboard                 []byte    `json:"reports_dashboard"`
 }
 
 func (q *Queries) InsertSettings(ctx context.Context, arg InsertSettingsParams) (Setting, error) {
-	row := q.db.QueryRow(ctx, insertSettings, arg.ID, arg.AccessLogRetentionDays, arg.ReportsDashboard)
+	row := q.db.QueryRow(ctx, insertSettings,
+		arg.ID,
+		arg.AccessLogRetentionDays,
+		arg.AccessLogSuspiciousRetentionDays,
+		arg.ReportsDashboard,
+	)
 	var i Setting
 	err := row.Scan(
 		&i.ID,
 		&i.AccessLogRetentionDays,
+		&i.AccessLogSuspiciousRetentionDays,
 		&i.ReportsDashboard,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -60,22 +68,25 @@ const updateSettings = `-- name: UpdateSettings :one
 UPDATE settings
 SET
     access_log_retention_days = $2,
+    access_log_suspicious_retention_days = $3,
     updated_at = now()
 WHERE id = $1
-RETURNING id, access_log_retention_days, reports_dashboard, created_at, updated_at
+RETURNING id, access_log_retention_days, access_log_suspicious_retention_days, reports_dashboard, created_at, updated_at
 `
 
 type UpdateSettingsParams struct {
-	ID                     uuid.UUID `json:"id"`
-	AccessLogRetentionDays int32     `json:"access_log_retention_days"`
+	ID                               uuid.UUID `json:"id"`
+	AccessLogRetentionDays           int32     `json:"access_log_retention_days"`
+	AccessLogSuspiciousRetentionDays int32     `json:"access_log_suspicious_retention_days"`
 }
 
 func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) (Setting, error) {
-	row := q.db.QueryRow(ctx, updateSettings, arg.ID, arg.AccessLogRetentionDays)
+	row := q.db.QueryRow(ctx, updateSettings, arg.ID, arg.AccessLogRetentionDays, arg.AccessLogSuspiciousRetentionDays)
 	var i Setting
 	err := row.Scan(
 		&i.ID,
 		&i.AccessLogRetentionDays,
+		&i.AccessLogSuspiciousRetentionDays,
 		&i.ReportsDashboard,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -89,7 +100,7 @@ SET
     reports_dashboard = $2,
     updated_at = now()
 WHERE id = $1
-RETURNING id, access_log_retention_days, reports_dashboard, created_at, updated_at
+RETURNING id, access_log_retention_days, access_log_suspicious_retention_days, reports_dashboard, created_at, updated_at
 `
 
 type UpdateSettingsReportsDashboardParams struct {
@@ -103,6 +114,7 @@ func (q *Queries) UpdateSettingsReportsDashboard(ctx context.Context, arg Update
 	err := row.Scan(
 		&i.ID,
 		&i.AccessLogRetentionDays,
+		&i.AccessLogSuspiciousRetentionDays,
 		&i.ReportsDashboard,
 		&i.CreatedAt,
 		&i.UpdatedAt,

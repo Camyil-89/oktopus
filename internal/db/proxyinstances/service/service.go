@@ -35,7 +35,7 @@ type InstanceRuntime struct {
 	Name          string
 	Config        proxyconfig.Config
 	ACLEngine     *acl.Engine
-	InspectRunner *inspect.Runner
+	InspectRunners *inspect.Runners
 }
 
 type Service struct {
@@ -329,18 +329,18 @@ func (s *Service) runtimeForInstance(ctx context.Context, inst domain.Instance) 
 	} else {
 		engine = acl.EmptyEngine()
 	}
-	var inspectRunner *inspect.Runner
+	var inspectRunners *inspect.Runners
 	if s.inspect != nil {
-		inspectRunner = s.inspect.ActiveRunner(inst.ID)
+		inspectRunners = s.inspect.ActiveRunners(inst.ID)
 	} else {
-		inspectRunner = inspect.NewRunner(&inspect.Program{})
+		inspectRunners = inspect.EmptyRunners()
 	}
 	return InstanceRuntime{
-		InstanceID:    inst.ID,
-		Name:          inst.Name,
-		Config:        ToProxyConfig(inst),
-		ACLEngine:     engine,
-		InspectRunner: inspectRunner,
+		InstanceID:     inst.ID,
+		Name:           inst.Name,
+		Config:         ToProxyConfig(inst),
+		ACLEngine:      engine,
+		InspectRunners: inspectRunners,
 	}, nil
 }
 

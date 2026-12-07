@@ -29,15 +29,17 @@ type ProxyAclPolicy struct {
 }
 
 type ProxyInspectRule struct {
-	ID         uuid.UUID          `json:"id"`
-	InstanceID uuid.UUID          `json:"instance_id"`
-	Name       string             `json:"name"`
-	Script     string             `json:"script"`
-	Action     int16              `json:"action"`
-	Enabled    bool               `json:"enabled"`
-	SortOrder  int32              `json:"sort_order"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+	ID             uuid.UUID          `json:"id"`
+	InstanceID     uuid.UUID          `json:"instance_id"`
+	Name           string             `json:"name"`
+	Script         string             `json:"script"`
+	RuleType       string             `json:"rule_type"`
+	Action         int16              `json:"action"`
+	Enabled        bool               `json:"enabled"`
+	MarkSuspicious bool               `json:"mark_suspicious"`
+	SortOrder      int32              `json:"sort_order"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
 type ProxyInstance struct {
@@ -63,11 +65,12 @@ type ProxyInstance struct {
 }
 
 type Setting struct {
-	ID                     uuid.UUID          `json:"id"`
-	AccessLogRetentionDays int32              `json:"access_log_retention_days"`
-	ReportsDashboard       []byte             `json:"reports_dashboard"`
-	CreatedAt              pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	ID                               uuid.UUID          `json:"id"`
+	AccessLogRetentionDays           int32              `json:"access_log_retention_days"`
+	AccessLogSuspiciousRetentionDays int32              `json:"access_log_suspicious_retention_days"`
+	ReportsDashboard                 []byte             `json:"reports_dashboard"`
+	CreatedAt                        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                        pgtype.Timestamptz `json:"updated_at"`
 }
 
 type User struct {

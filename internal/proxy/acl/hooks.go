@@ -17,13 +17,13 @@ import (
 
 // Hooks возвращает middleware для цепочки hooks прокси.
 // rec может быть nil — тогда решения не логируются.
-func (e *Engine) Hooks(rec accesslog.Recorder) *hooks.Hooks {
+func (e *Engine) Hooks(rec accesslog.Recorder, recordPolicyOnHTTPAllow bool) *hooks.Hooks {
 	if e == nil {
 		e = EmptyEngine()
 	}
 	return &hooks.Hooks{
 		OnConnect:      e.connectMiddleware(rec),
-		OnHTTPRequest:  e.httpRequestMiddleware(rec),
+		OnHTTPRequest:  e.httpRequestMiddleware(rec, recordPolicyOnHTTPAllow),
 		OnHTTPResponse: nil,
 	}
 }
@@ -45,12 +45,21 @@ func (e *Engine) connectMiddleware(rec accesslog.Recorder) hooks.ConnectMiddlewa
 	}
 }
 
-func (e *Engine) httpRequestMiddleware(rec accesslog.Recorder) hooks.HTTPRequestMiddleware {
+func (e *Engine) httpRequestMiddleware(rec accesslog.Recorder, recordPolicyOnHTTPAllow bool) hooks.HTTPRequestMiddleware {
 	return func(ctx context.Context, req *stdhttp.Request) hooks.Decision {
 		id, _ := authIdentity(ctx)
 		res := e.EvaluatePolicy(ctx, id, PolicyRequestFromHTTP(ctx, req), nil)
 		parts := metricsDecideParts(res.Prepare, res.Engine, res.Timing)
-		metrics.ObserveDecision(ctx, res.Allow, res.Spend, parts, metricsUser(ctx), metricsSource(ctx, req))
+		user := metricsUser(ctx)
+		source := metricsSource(ctx, req)
+		if res.Allow && recordPolicyOnHTTPAllow {
+			metrics.ObserveDecisionWithPolicy(ctx, res.Allow, res.Spend, parts, user, source)
+		} else {
+			metrics.ObserveDecision(ctx, res.Allow, res.Spend, parts, user, source)
+			if !res.Allow {
+				metrics.ObservePolicyTotal(ctx, res.Spend)
+			}
+		}
 		trace := policyEvalTraceFromFields(res.Fields)
 		if req != nil {
 			base := req.Context()

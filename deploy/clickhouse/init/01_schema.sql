@@ -16,7 +16,9 @@ CREATE TABLE IF NOT EXISTS oktopus.proxy_access_log
     decision_rule_ref String,
     search_engine String,
     search_query String,
-    inspect_error String
+    inspect_error String,
+    policy_anomaly_attack UInt8 DEFAULT 0,
+    viewed UInt8 DEFAULT 0
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMM(created_at)

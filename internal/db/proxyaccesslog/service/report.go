@@ -55,9 +55,10 @@ type ReportWidgetQuery struct {
 	GroupBy     string
 	GroupByCols   []string
 	SearchColumns []string
-	Limit         int
-	Order         string
-	FieldNonempty []string
+	Limit                    int
+	Order                    string
+	SourceAddressAggregate   string
+	FieldNonempty            []string
 }
 
 type ReportWidgetResult struct {
@@ -105,16 +106,21 @@ func (s *Service) RunReport(ctx context.Context, spec ReportSpec) (ReportResult,
 		if wtype == "" {
 			return ReportResult{}, fmt.Errorf("widget type required")
 		}
+		srcAgg, err := normalizeSourceAddressAggregate(w.Query.SourceAddressAggregate)
+		if err != nil {
+			return ReportResult{}, fmt.Errorf("widget %q: %w", w.ID, err)
+		}
 		q := repository.WidgetQuery{
-			Metric:        strings.TrimSpace(w.Query.Metric),
-			GroupByTime:   strings.TrimSpace(w.Query.GroupByTime),
-			SplitBy:       strings.TrimSpace(w.Query.SplitBy),
-			GroupBy:       strings.TrimSpace(w.Query.GroupBy),
-			GroupByCols:   w.Query.GroupByCols,
-			SearchColumns: w.Query.SearchColumns,
-			Limit:         w.Query.Limit,
-			Order:         strings.TrimSpace(w.Query.Order),
-			FieldNonempty: w.Query.FieldNonempty,
+			Metric:                 strings.TrimSpace(w.Query.Metric),
+			GroupByTime:            strings.TrimSpace(w.Query.GroupByTime),
+			SplitBy:                strings.TrimSpace(w.Query.SplitBy),
+			GroupBy:                strings.TrimSpace(w.Query.GroupBy),
+			GroupByCols:            w.Query.GroupByCols,
+			SearchColumns:          w.Query.SearchColumns,
+			Limit:                  w.Query.Limit,
+			Order:                  strings.TrimSpace(w.Query.Order),
+			SourceAddressAggregate: srcAgg,
+			FieldNonempty:          w.Query.FieldNonempty,
 		}
 		if err := applyFieldNonempty(&q.FieldNonempty, w.Query.FieldNonempty, "query.field_nonempty"); err != nil {
 			return ReportResult{}, fmt.Errorf("widget %q: %w", w.ID, err)
@@ -161,17 +167,22 @@ func (s *Service) RunReportTableWidget(
 	if err != nil {
 		return ReportWidgetResult{}, err
 	}
+	srcAgg, err := normalizeSourceAddressAggregate(widget.Query.SourceAddressAggregate)
+	if err != nil {
+		return ReportWidgetResult{}, fmt.Errorf("widget %q: %w", widget.ID, err)
+	}
 	q := repository.WidgetQuery{
-		Metric:        strings.TrimSpace(widget.Query.Metric),
-		GroupBy:       strings.TrimSpace(widget.Query.GroupBy),
-		GroupByCols:   widget.Query.GroupByCols,
-		SearchColumns: widget.Query.SearchColumns,
-		Limit:         widget.Query.Limit,
-		Order:         strings.TrimSpace(widget.Query.Order),
-		Page:          params.Page,
-		PageSize:      defaultTablePageSize(widget.Query.Limit, params.PageSize),
-		Search:        strings.TrimSpace(params.Search),
-		FieldNonempty: widget.Query.FieldNonempty,
+		Metric:                 strings.TrimSpace(widget.Query.Metric),
+		GroupBy:                strings.TrimSpace(widget.Query.GroupBy),
+		GroupByCols:            widget.Query.GroupByCols,
+		SearchColumns:          widget.Query.SearchColumns,
+		Limit:                  widget.Query.Limit,
+		Order:                  strings.TrimSpace(widget.Query.Order),
+		SourceAddressAggregate: srcAgg,
+		Page:                   params.Page,
+		PageSize:               defaultTablePageSize(widget.Query.Limit, params.PageSize),
+		Search:                 strings.TrimSpace(params.Search),
+		FieldNonempty:          widget.Query.FieldNonempty,
 	}
 	if err := applyFieldNonempty(&q.FieldNonempty, widget.Query.FieldNonempty, "query.field_nonempty"); err != nil {
 		return ReportWidgetResult{}, fmt.Errorf("widget %q: %w", widget.ID, err)
@@ -260,6 +271,17 @@ func applyFieldNonempty(dst *[]string, raw []string, ctx string) error {
 	}
 	*dst = out
 	return nil
+}
+
+func normalizeSourceAddressAggregate(raw string) (string, error) {
+	s := strings.TrimSpace(strings.ToLower(raw))
+	if s == "" || s == "host" {
+		return "host", nil
+	}
+	if s == "host_port" {
+		return "host_port", nil
+	}
+	return "", fmt.Errorf("query.source_address_aggregate must be host or host_port")
 }
 
 func defaultTablePageSize(specLimit int, requested int) int {

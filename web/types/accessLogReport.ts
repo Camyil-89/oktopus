@@ -46,6 +46,11 @@ export type AccessLogReportWidgetQuery = {
   search_columns?: AccessLogReportGroupByField[];
   limit?: number;
   order?: "asc" | "desc";
+  /**
+   * Для group_by / group_by_cols с source_address:
+   * host — только IP/хост (по умолчанию); host_port — host:port как в журнале.
+   */
+  source_address_aggregate?: "host" | "host_port";
   /** Дополнительно к filters.field_nonempty — для одного виджета. */
   field_nonempty?: AccessLogReportGroupByField[];
 };

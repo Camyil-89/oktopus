@@ -35,7 +35,7 @@ func NewServer(cfg apiconfig.Config, runtime *db.Runtime, fleet proxyview.FleetS
 	instancesH := proxyview.NewInstancesHandler(runtime.ProxyInstances, authGuard)
 	proxyACLH := proxyview.NewACLHandler(runtime.ProxyACL, authGuard)
 	proxyInspectH := proxyview.NewInspectHandler(runtime.ProxyInspect, authGuard)
-	statusH := proxyview.NewStatusHandler(runtime.ProxyInstances, runtime.ProxyACL, fleet, authGuard)
+	statusH := proxyview.NewStatusHandler(runtime.ProxyInstances, runtime.ProxyACL, fleet, runtime.ProxyAccessLog, authGuard)
 	accessLogH := proxyview.NewAccessLogHandler(runtime.ProxyAccessLog, authGuard)
 
 	mux := http.NewServeMux()

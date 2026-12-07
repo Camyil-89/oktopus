@@ -12,17 +12,20 @@ type InspectRule struct {
 	ID        string
 	Name      string
 	Script    string
-	Action    int16 // 0 = deny on match, 1 = allow on match
+	RuleType  string // request | response (пусто → request)
+	Action    int16  // 0 = deny on match, 1 = allow on match
 	Enabled   bool
 	SortOrder int
 }
 
 // InspectSuite — интеграция Lua-инспекции (только MITM).
 type InspectSuite struct {
-	Name   string
-	POCDir string
-	Rules  []InspectRule
-	Cases  []Case
+	Name        string
+	POCDir      string
+	DownloadLab bool // HTTP lab со сценариями скачивания
+	UploadLab   bool // HTTP lab для POST upload probe
+	Rules       []InspectRule
+	Cases       []Case
 }
 
 // RunInspectSuite публикует ACL, синхронизирует inspect rules, прогоняет HTTP-кейсы через прокси (mitm).
@@ -65,7 +68,14 @@ func RunInspectSuite(s InspectSuite, args []string) int {
 
 	log.Printf("%s: политика и %d правил инспекции опубликованы, %d кейсов", s.Name, len(s.Rules), len(s.Cases))
 
-	stopHTTPLab, err := startACLHTTPLab()
+	startLab := startACLHTTPLab
+	switch {
+	case s.DownloadLab:
+		startLab = startInspectDownloadHTTPLab
+	case s.UploadLab:
+		startLab = startInspectUploadHTTPLab
+	}
+	stopHTTPLab, err := startLab()
 	if err != nil {
 		log.Printf("%s: http lab: %v", s.Name, err)
 		return 1
@@ -118,6 +128,7 @@ func inspectRulesToSync(rules []InspectRule) []setup.InspectRuleInput {
 			ID:        idPtr,
 			Name:      r.Name,
 			Script:    r.Script,
+			RuleType:  r.RuleType,
 			Action:    r.Action,
 			Enabled:   r.Enabled,
 			SortOrder: r.SortOrder,

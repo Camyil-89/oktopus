@@ -2,6 +2,7 @@ package setup
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -10,6 +11,7 @@ type InspectRuleInput struct {
 	ID        *string
 	Name      string
 	Script    string
+	RuleType  string // request | response
 	Action    int16
 	Enabled   bool
 	SortOrder int
@@ -39,6 +41,9 @@ func (c *Client) SyncInspectRules(rules []InspectRuleInput) error {
 			"action":     r.Action,
 			"enabled":    r.Enabled,
 			"sort_order": r.SortOrder,
+		}
+		if rt := strings.TrimSpace(r.RuleType); rt != "" {
+			item["rule_type"] = rt
 		}
 		if r.ID != nil && *r.ID != "" {
 			item["id"] = *r.ID

@@ -57,8 +57,16 @@ func ParseFromJSON(logID uuid.UUID, raw []byte) Parsed {
 			FieldValue:    string(v),
 		})
 	}
+	if v, ok := m["inspect_suspicious"]; ok && len(v) > 0 {
+		out.KV = append(out.KV, KVRow{
+			LogID:         logID,
+			InspectRuleID: InspectSuspiciousKVRuleID,
+			FieldKey:      "inspect_suspicious",
+			FieldValue:    string(v),
+		})
+	}
 	for key, payload := range m {
-		if key == "inspect_error" || key == "search" || key == "policy_anomaly" || key == "gateway_error" {
+		if key == "inspect_error" || key == "search" || key == "policy_anomaly" || key == "gateway_error" || key == "inspect_suspicious" {
 			continue
 		}
 		if !ruleIDKey.MatchString(key) {
@@ -137,6 +145,10 @@ func BuildJSON(searchEngine, searchQuery, inspectError string, kv []KVRow) []byt
 	for _, row := range kv {
 		if row.InspectRuleID == PolicyAnomalyKVRuleID && row.FieldKey == "policy_anomaly" {
 			m["policy_anomaly"] = decodeStoredValue(row.FieldValue)
+			continue
+		}
+		if row.InspectRuleID == InspectSuspiciousKVRuleID && row.FieldKey == "inspect_suspicious" {
+			m["inspect_suspicious"] = decodeStoredValue(row.FieldValue)
 			continue
 		}
 		rid := row.InspectRuleID.String()

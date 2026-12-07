@@ -11,15 +11,16 @@ import {
 } from "@ant-design/icons";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { AuthUser } from "@/types/auth";
 import * as proxyApi from "@/api/proxy";
-import type { ProxyInstance, ProxyInstanceRuntimeStatus } from "@/types/proxy";
+import type { ProxyInstance } from "@/types/proxy";
 import { ProxyInstanceNavStatus } from "@/assets/components/ProxyInstanceNavStatus";
-import { runtimeStatusFingerprint } from "@/utils/runtimeStatusFingerprint";
+import { useProxyRuntimePoll } from "@/contexts/ProxyRuntimePollContext";
 import { OktopusIcon } from "@/assets/components/oktopus/OktopusIcon";
 import { manageNavLabel } from "@/assets/components/manageNav";
 import { AppVersion } from "@/assets/components/AppVersion";
+import { AccessLogNavUnreadBadge } from "@/assets/components/accessLog/AccessLogNavUnreadBadge";
 import { PROXY_INSTANCES_CHANGED_EVENT } from "@/assets/modals/CreateProxyInstanceModal";
 import { useTranslation } from "@/contexts/LocaleContext";
 
@@ -32,10 +33,7 @@ export function ManageSidebar({ user, onLogout }: ManageSidebarProps) {
   const pathname = usePathname();
   const { t } = useTranslation();
   const [instances, setInstances] = useState<ProxyInstance[]>([]);
-  const [runtimeById, setRuntimeById] = useState<
-    Record<string, ProxyInstanceRuntimeStatus>
-  >({});
-  const runtimeFpRef = useRef<string | null>(null);
+  const { runtimeById } = useProxyRuntimePoll();
 
   useEffect(() => {
     const reload = () => {
@@ -44,28 +42,6 @@ export function ManageSidebar({ user, onLogout }: ManageSidebarProps) {
     reload();
     window.addEventListener(PROXY_INSTANCES_CHANGED_EVENT, reload);
     return () => window.removeEventListener(PROXY_INSTANCES_CHANGED_EVENT, reload);
-  }, []);
-
-  useEffect(() => {
-    const poll = async () => {
-      try {
-        const st = await proxyApi.getProxyRuntimeStatus();
-        const fp = runtimeStatusFingerprint(st);
-        if (fp !== runtimeFpRef.current) {
-          runtimeFpRef.current = fp;
-          const next: Record<string, ProxyInstanceRuntimeStatus> = {};
-          for (const row of st.instances ?? []) {
-            next[row.id] = row;
-          }
-          setRuntimeById(next);
-        }
-      } catch {
-        /* сайдбар не блокируем при недоступном status */
-      }
-    };
-    void poll();
-    const timer = setInterval(() => void poll(), 3000);
-    return () => clearInterval(timer);
   }, []);
 
   const globalItems = [
@@ -87,10 +63,12 @@ export function ManageSidebar({ user, onLogout }: ManageSidebarProps) {
       <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-4">
         {globalItems.map(({ href, icon: Icon, label }) => {
           const isActive = pathname === href || (href !== "/manage" && pathname.startsWith(href));
+          const showAccessLogBadge = href === "/manage/access-log";
           return (
             <Link key={href} href={href} className={`nav-item ${isActive ? "nav-item-active" : ""}`}>
               <Icon className={`nav-item-icon text-[17px] ${isActive ? "text-teal-400" : ""}`} />
-              {label}
+              <span className="min-w-0 flex-1 truncate">{label}</span>
+              {showAccessLogBadge ? <AccessLogNavUnreadBadge /> : null}
             </Link>
           );
         })}
@@ -112,7 +90,8 @@ export function ManageSidebar({ user, onLogout }: ManageSidebarProps) {
                   runtime={runtimeById[inst.id]}
                   listenFallback={inst.listen}
                 />
-                <span className="min-w-0 truncate">{inst.name}</span>
+                <span className="min-w-0 flex-1 truncate">{inst.name}</span>
+                {!inInstance ? <AccessLogNavUnreadBadge instanceId={inst.id} /> : null}
               </Link>
               {inInstance ? (
                 <div className="ml-3 flex flex-col gap-0.5 border-l border-white/10 pl-2">
@@ -120,15 +99,23 @@ export function ManageSidebar({ user, onLogout }: ManageSidebarProps) {
                     { href: base, icon: LineChartOutlined, label: t("nav.instanceStats") },
                     { href: `${base}/rules`, icon: SafetyCertificateOutlined, label: t("nav.proxyRules") },
                     { href: `${base}/settings`, icon: SettingOutlined, label: t("nav.proxySettings") },
-                    { href: `${base}/access-log`, icon: UnorderedListOutlined, label: t("nav.accessLog") },
-                  ].map(({ href, icon: Icon, label }) => (
+                    {
+                      href: `${base}/access-log`,
+                      icon: UnorderedListOutlined,
+                      label: t("nav.accessLog"),
+                      accessLogBadge: true,
+                    },
+                  ].map(({ href, icon: Icon, label, accessLogBadge }) => (
                     <Link
                       key={href}
                       href={href}
                       className={`nav-item py-1.5 text-[12px] ${subNavActive(href) ? "nav-item-active" : ""}`}
                     >
                       <Icon className="nav-item-icon text-[15px]" />
-                      {label}
+                      <span className="min-w-0 flex-1 truncate">{label}</span>
+                      {accessLogBadge ? (
+                        <AccessLogNavUnreadBadge instanceId={inst.id} />
+                      ) : null}
                     </Link>
                   ))}
                 </div>

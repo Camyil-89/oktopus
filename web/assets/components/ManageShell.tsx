@@ -13,6 +13,7 @@ import { LanguageSelect } from "@/assets/components/LanguageSelect";
 import { managePageTitle } from "@/assets/components/manageNav";
 import { ManageSidebar } from "@/assets/components/ManageSidebar";
 import { useTranslation } from "@/contexts/LocaleContext";
+import { ProxyRuntimePollProvider } from "@/contexts/ProxyRuntimePollContext";
 
 function ManageShellInner({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
@@ -54,7 +55,9 @@ function ManageShellInner({ children }: { children: React.ReactNode }) {
 export function ManageShell({ children }: { children: React.ReactNode }) {
   return (
     <ManageNavigationGuardProvider>
-      <ManageShellInner>{children}</ManageShellInner>
+      <ProxyRuntimePollProvider>
+        <ManageShellInner>{children}</ManageShellInner>
+      </ProxyRuntimePollProvider>
     </ManageNavigationGuardProvider>
   );
 }

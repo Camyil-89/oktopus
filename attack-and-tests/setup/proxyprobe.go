@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -228,9 +229,23 @@ func proxyHTTPAllowed(proxyAddr string, in EvaluateInput, proxyUser, proxyPass s
 
 	ctx, cancel := context.WithTimeout(context.Background(), proxyProbeTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, absoluteURL, nil)
+	method := http.MethodGet
+	if m := strings.TrimSpace(in.HTTPMethod); m != "" {
+		method = m
+	}
+	var body io.Reader
+	if len(in.HTTPBody) > 0 {
+		body = bytes.NewReader(in.HTTPBody)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, absoluteURL, body)
 	if err != nil {
 		return false, err
+	}
+	if len(in.HTTPBody) > 0 {
+		req.ContentLength = int64(len(in.HTTPBody))
+	}
+	for k, v := range in.HTTPHeaders {
+		req.Header.Set(k, v)
 	}
 	token := base64.StdEncoding.EncodeToString([]byte(proxyUser + ":" + proxyPass))
 	req.Header.Set("Proxy-Authorization", "Basic "+token)

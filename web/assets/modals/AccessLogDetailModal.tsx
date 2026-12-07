@@ -1,8 +1,18 @@
 "use client";
 
 import { ApiError } from "@/api/base";
-import { findProxyInspectRule, getProxyInspectRule } from "@/api/proxy";
+import {
+  findProxyInspectRule,
+  getProxyInspectRule,
+  setProxyAccessLogSuspicious,
+} from "@/api/proxy";
+import { AccessLogInspectSuspiciousPanel } from "@/assets/modals/AccessLogInspectSuspiciousPanel";
 import { AccessLogPolicyAnomalyPanel } from "@/assets/modals/AccessLogPolicyAnomalyPanel";
+import {
+  accessLogInspectSuspiciousActive,
+  accessLogInspectSuspiciousManual,
+  accessLogRowSignalCount,
+} from "@/utils/accessLogSignals";
 import { scrollableModalProps } from "@/assets/modals/modalConfig";
 import { ProxyInspectRuleViewModal } from "@/assets/modals/ProxyInspectRuleViewModal";
 import type { ProxyAccessLogRow } from "@/types/accessLog";
@@ -14,14 +24,18 @@ import {
   accessLogSystemRuleLabel,
   isSystemAccessLogRuleId,
   parseAccessLogExtra,
-  normalizePolicyAnomalies,
   ACCESS_LOG_RULE_INSPECT_ERROR,
 } from "@/utils/accessLogExtra";
 import { normalizeAccessLogRow } from "@/utils/accessLogRow";
 import { OktopusLoading } from "@/assets/components/oktopus/OktopusLoading";
-import { useTranslation } from "@/contexts/LocaleContext";
+import { useApiErrorMessage, useTranslation } from "@/contexts/LocaleContext";
 import type { TranslateFn } from "@/i18n/translate";
-import { Descriptions, Modal, Tabs, Typography } from "antd";
+import { AccessLogCountBadge } from "@/assets/components/accessLog/AccessLogCountBadge";
+import {
+  clearAccessLogViewed,
+  markAccessLogRecordViewed,
+} from "@/utils/accessLogViewed";
+import { App, Button, Descriptions, Modal, Space, Tabs, Typography } from "antd";
 import { useEffect, useState } from "react";
 
 const ACCESS_LOG_DETAIL_BODY_MAX_HEIGHT = "min(85vh, 720px)";
@@ -32,6 +46,7 @@ type AccessLogDetailModalProps = {
   onClose: () => void;
   ruleNames?: ReadonlyMap<string, string>;
   instanceNames?: ReadonlyMap<string, string>;
+  onRowUpdated?: (row: ProxyAccessLogRow) => void;
 };
 
 function useInspectRule(
@@ -137,7 +152,10 @@ export function AccessLogDetailModal({
   onClose,
   ruleNames,
   instanceNames,
+  onRowUpdated,
 }: AccessLogDetailModalProps) {
+  const { message } = App.useApp();
+  const formatApiError = useApiErrorMessage();
   const { t } = useTranslation();
   const emDash = t("common.emDash");
   const rowNorm = row ? normalizeAccessLogRow(row) : null;
@@ -152,13 +170,25 @@ export function AccessLogDetailModal({
   const inspect = useInspectRule(open, inspectRuleId, rowNorm?.instance_id);
   const [inspectViewOpen, setInspectViewOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("general");
+  const [viewed, setViewed] = useState(false);
+  const [suspiciousSaving, setSuspiciousSaving] = useState(false);
+
+  const suspiciousActive =
+    rowNorm != null && accessLogInspectSuspiciousActive(rowNorm.extra);
+  const suspiciousManual =
+    rowNorm != null && accessLogInspectSuspiciousManual(rowNorm.extra);
 
   useEffect(() => {
     if (!open) {
       setInspectViewOpen(false);
       setActiveTab("general");
+      setViewed(false);
+      return;
     }
-  }, [open]);
+    if (rowNorm) {
+      setViewed(Boolean(rowNorm.viewed));
+    }
+  }, [open, rowNorm?.id, rowNorm?.viewed]);
 
   const aclDecisionLabel = accessLogAclDecisionLabel(decisionRef, t);
   const decisionRuleLabel = accessLogDecisionRuleLabel(
@@ -166,21 +196,55 @@ export function AccessLogDetailModal({
     t,
     ruleNames,
   );
-  const detectedAnomalyCount = normalizePolicyAnomalies(
-    extra.policy_anomaly,
-    { detectedOnly: true },
-  ).length;
-  const attackTabLabel =
+  const detectedAnomalyCount = rowNorm
+    ? accessLogRowSignalCount(rowNorm)
+    : 0;
+  const signalsTabLabel =
     detectedAnomalyCount > 0 ? (
-      <span>
-        {t("accessLog.detailTabAttackVector")}
-        <span className="ml-1 font-medium text-red-400">
-          ({detectedAnomalyCount})
-        </span>
+      <span className="inline-flex items-center gap-1.5">
+        {t("accessLog.detailTabPolicySignals")}
+        <AccessLogCountBadge count={detectedAnomalyCount} variant="detail" />
       </span>
     ) : (
-      t("accessLog.detailTabAttackVector")
+      t("accessLog.detailTabPolicySignals")
     );
+
+  const setSuspicious = async (mark: boolean) => {
+    if (!rowNorm?.id) {
+      return;
+    }
+    setSuspiciousSaving(true);
+    try {
+      const updated = await setProxyAccessLogSuspicious({
+        id: rowNorm.id,
+        suspicious: mark,
+      });
+      onRowUpdated?.(normalizeAccessLogRow(updated));
+      message.success(t("common.saved"));
+    } catch (e) {
+      message.error(formatApiError(e, t("accessLog.suspiciousUpdateFailed")));
+    } finally {
+      setSuspiciousSaving(false);
+    }
+  };
+
+  const setRecordViewed = async (next: boolean) => {
+    if (!rowNorm?.id) {
+      return;
+    }
+    try {
+      if (next) {
+        await markAccessLogRecordViewed(rowNorm.id);
+      } else {
+        await clearAccessLogViewed(rowNorm.id);
+      }
+      const updated = { ...rowNorm, viewed: next };
+      onRowUpdated?.(updated);
+      setViewed(next);
+    } catch (e) {
+      message.error(formatApiError(e, t("common.saveFailed")));
+    }
+  };
 
   const generalTab = rowNorm ? (
     <Descriptions column={1} bordered size="small">
@@ -269,7 +333,37 @@ export function AccessLogDetailModal({
         title={t("accessLog.detailTitle")}
         open={open}
         onCancel={onClose}
-        footer={null}
+        footer={
+          rowNorm ? (
+            <Space wrap className="flex justify-end">
+              {!suspiciousActive ? (
+                <Button
+                  loading={suspiciousSaving}
+                  onClick={() => void setSuspicious(true)}
+                >
+                  {t("accessLog.markSuspicious")}
+                </Button>
+              ) : suspiciousManual ? (
+                <Button
+                  loading={suspiciousSaving}
+                  onClick={() => void setSuspicious(false)}
+                >
+                  {t("accessLog.unmarkSuspicious")}
+                </Button>
+              ) : null}
+              {viewed ? (
+                <Button onClick={() => setRecordViewed(false)}>
+                  {t("accessLog.markUnviewed")}
+                </Button>
+              ) : (
+                <Button type="primary" onClick={() => setRecordViewed(true)}>
+                  {t("accessLog.markViewed")}
+                </Button>
+              )}
+              <Button onClick={onClose}>{t("common.close")}</Button>
+            </Space>
+          ) : null
+        }
         width={720}
         destroyOnClose={scrollableModalProps.destroyOnClose}
         styles={{
@@ -291,12 +385,17 @@ export function AccessLogDetailModal({
                 children: generalTab,
               },
               {
-                key: "attack",
-                label: attackTabLabel,
+                key: "signals",
+                label: signalsTabLabel,
                 children: (
-                  <AccessLogPolicyAnomalyPanel
-                    policyAnomaly={extra.policy_anomaly}
-                  />
+                  <>
+                    <AccessLogInspectSuspiciousPanel
+                      inspectSuspicious={extra.inspect_suspicious}
+                    />
+                    <AccessLogPolicyAnomalyPanel
+                      policyAnomaly={extra.policy_anomaly}
+                    />
+                  </>
                 ),
               },
               {

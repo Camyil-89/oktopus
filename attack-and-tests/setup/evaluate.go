@@ -15,6 +15,11 @@ type EvaluateInput struct {
 	DstPort  int      `json:"dst_port"`
 	Username string   `json:"username"`
 	Groups   []string `json:"groups"`
+
+	// HTTP probe (прокси-интеграция, не /acl/evaluate).
+	HTTPMethod  string
+	HTTPHeaders map[string]string
+	HTTPBody    []byte
 }
 
 // EvaluateResult — ответ evaluate.

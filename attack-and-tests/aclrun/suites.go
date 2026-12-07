@@ -38,6 +38,8 @@ func AllSuites() []RunAllItem {
 		{Auth: ptrAuth(ProxyAuthStatic())},
 		{Auth: ptrAuth(ProxyAuthLDAP())},
 		{Inspect: ptrInspect(InspectAllowDeny())},
+		{Inspect: ptrInspect(InspectResponseDownload())},
+		{Inspect: ptrInspect(InspectRequestUpload())},
 	}
 }
 

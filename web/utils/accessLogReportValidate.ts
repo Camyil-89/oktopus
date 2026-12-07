@@ -156,6 +156,17 @@ function parseQuery(
   if (fieldNonempty.length > 0) {
     out.field_nonempty = fieldNonempty;
   }
+  if (q.source_address_aggregate !== undefined) {
+    if (
+      q.source_address_aggregate !== "host" &&
+      q.source_address_aggregate !== "host_port"
+    ) {
+      throw new Error(
+        `виджет ${id}: source_address_aggregate host|host_port`,
+      );
+    }
+    out.source_address_aggregate = q.source_address_aggregate;
+  }
   switch (type) {
     case "timeseries": {
       const g = q.group_by_time;

@@ -252,7 +252,7 @@ func (r *Repository) queryGroupBy(
 	f repository.ReportFilters,
 	q repository.WidgetQuery,
 ) ([]repository.LabeledValue, error) {
-	col, err := resolveGroupBy(q.GroupBy)
+	col, err := resolveGroupBy(q.GroupBy, q)
 	if err != nil {
 		return nil, err
 	}
@@ -282,9 +282,9 @@ SELECT %s AS label, toFloat64(%s) AS value
 FROM proxy_access_log AS al
 %s
 WHERE %s
-GROUP BY label
+GROUP BY %s
 ORDER BY value %s
-LIMIT %d`, col, metric, joins, where, order, limit)
+LIMIT %d`, col, metric, joins, where, col, order, limit)
 
 	rows, err := r.conn.Query(ctx, sql, args...)
 	if err != nil {
@@ -364,7 +364,7 @@ func (r *Repository) queryTable(
 	groupParts := make([]string, len(cols))
 	colAliases := make([]string, len(cols))
 	for i, c := range cols {
-		expr, err := resolveGroupBy(c)
+		expr, err := resolveGroupBy(c, q)
 		if err != nil {
 			return nil, err
 		}
@@ -486,7 +486,20 @@ func searchableColumnIndices(cols []string, searchColumns []string) []int {
 	return out
 }
 
-func resolveGroupBy(name string) (string, error) {
+// host без порта: [ipv6]:port, ipv4:port или значение без порта (как net.SplitHostPort).
+// Без match(): в CH match() для host:port часто не срабатывает, и multiIf отдавал полный source_address.
+const sourceAddressHostCHExpr = `multiIf(
+	startsWith(al.source_address, '['),
+	substring(al.source_address, 2, position(al.source_address, ']') - 2),
+	position(al.source_address, ':') > 0 AND NOT startsWith(al.source_address, '['),
+	arrayElement(splitByChar(':', al.source_address), 1),
+	al.source_address
+)`
+
+func resolveGroupBy(name string, q repository.WidgetQuery) (string, error) {
+	if name == "source_address" {
+		return sourceAddressGroupExpr(q.SourceAddressAggregate), nil
+	}
 	if expr, ok := groupBySQL[name]; ok {
 		return expr, nil
 	}
@@ -494,6 +507,13 @@ func resolveGroupBy(name string) (string, error) {
 		return inspectlog.ValueExprCH(key)
 	}
 	return "", fmt.Errorf("unsupported group_by")
+}
+
+func sourceAddressGroupExpr(mode string) string {
+	if strings.EqualFold(strings.TrimSpace(mode), "host_port") {
+		return groupBySQL["source_address"]
+	}
+	return sourceAddressHostCHExpr
 }
 
 func inspectJoinClauses(groupByNames ...string) (string, error) {

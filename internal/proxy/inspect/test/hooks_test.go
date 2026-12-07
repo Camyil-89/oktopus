@@ -73,3 +73,33 @@ func TestChainACLBeforeInspect(t *testing.T) {
 		t.Fatalf("order: %v", order)
 	}
 }
+
+func TestHTTPResponseMiddleware_denyOnMatch(t *testing.T) {
+	t.Parallel()
+	prog, err := inspect.BuildProgram([]inspect.RuleInput{
+		{
+			Name:   "block",
+			Action: 0,
+			Script: `function inspect(ctx) return (ctx.phase == "response") end`,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mw := inspect.HTTPResponseMiddleware(inspect.NewRunner(prog), nil, true)
+	req := httptest.NewRequest("GET", "http://example.com/file.exe", nil)
+	req = req.WithContext(observe.WithACLAllowPassed(req.Context()))
+	req = req.WithContext(observe.WithACLDecision(req.Context(), observe.ACLDecision{RuleRef: "acl", Spend: 0}))
+	res := &stdhttp.Response{
+		StatusCode: 200,
+		Header: stdhttp.Header{
+			"Content-Type":        {"application/octet-stream"},
+			"Content-Disposition": {`attachment; filename="setup.exe"`},
+		},
+		Body: stdhttp.NoBody,
+	}
+	d := mw(context.Background(), req, res)
+	if d.Allow {
+		t.Fatal("expected deny from response inspect")
+	}
+}

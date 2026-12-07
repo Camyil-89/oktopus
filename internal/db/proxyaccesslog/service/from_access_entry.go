@@ -33,20 +33,25 @@ func fromAccessEntry(e accesslog.Entry) (domain.Entry, error) {
 	if instID == uuid.Nil {
 		return domain.Entry{}, fmt.Errorf("access log entry: instance_id is required")
 	}
+	attack := uint8(0)
+	if e.PolicyAnomaly.AnyDetected() || e.InspectSuspicious {
+		attack = 1
+	}
 	return domain.Entry{
-		ID:                 logID,
-		InstanceID:         instID,
-		CreatedAt:          at.UTC(),
-		SourceAddress:      e.SourceAddress,
-		DestinationAddress: e.DestinationAddress,
-		UserName:           user,
-		DecideDurationUs:   e.SpendTime.Microseconds(),
-		FullURL:            e.FullURLRequest,
-		Action:             int16(e.Action),
-		InspectRuleID:      parseOptionalUUID(e.InspectRuleRef),
-		DeniedBy:           deniedBy,
-		DecisionRuleRef:    decisionRuleRefFromEntry(e),
-		Extra:              buildExtraJSON(e),
+		ID:                  logID,
+		InstanceID:          instID,
+		CreatedAt:           at.UTC(),
+		SourceAddress:       e.SourceAddress,
+		DestinationAddress:  e.DestinationAddress,
+		UserName:            user,
+		DecideDurationUs:    e.SpendTime.Microseconds(),
+		FullURL:             e.FullURLRequest,
+		Action:              int16(e.Action),
+		InspectRuleID:       parseOptionalUUID(e.InspectRuleRef),
+		DeniedBy:            deniedBy,
+		DecisionRuleRef:     decisionRuleRefFromEntry(e),
+		PolicyAnomalyAttack: attack,
+		Extra:               buildExtraJSON(e),
 	}, nil
 }
 

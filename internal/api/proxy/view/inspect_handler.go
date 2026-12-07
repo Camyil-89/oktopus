@@ -67,12 +67,14 @@ func (h *InspectHandler) SyncRules(w http.ResponseWriter, r *http.Request) {
 	inputs := make([]proxyinspectservice.SyncRuleInput, len(body.Rules))
 	for i, rule := range body.Rules {
 		inputs[i] = proxyinspectservice.SyncRuleInput{
-			ID:        rule.ID,
-			Name:      rule.Name,
-			Script:    rule.Script,
-			Action:    rule.Action,
-			Enabled:   rule.Enabled,
-			SortOrder: rule.SortOrder,
+			ID:             rule.ID,
+			Name:           rule.Name,
+			Script:         rule.Script,
+			RuleType:       rule.RuleType,
+			Action:         rule.Action,
+			Enabled:        rule.Enabled,
+			MarkSuspicious: rule.MarkSuspicious,
+			SortOrder:      rule.SortOrder,
 		}
 	}
 	instanceID, ok := parseInstanceID(w, r)
@@ -128,9 +130,11 @@ func (h *InspectHandler) withAuth(next http.HandlerFunc) http.HandlerFunc {
 type inspectRuleListItemResponse struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`
-	Action       int16  `json:"action"`
-	Enabled      bool   `json:"enabled"`
-	SortOrder    int    `json:"sort_order"`
+	RuleType     string `json:"rule_type"`
+	Action         int16  `json:"action"`
+	Enabled        bool   `json:"enabled"`
+	MarkSuspicious bool   `json:"mark_suspicious"`
+	SortOrder      int    `json:"sort_order"`
 	ScriptLength int    `json:"script_length"`
 	CreatedAt    string `json:"created_at"`
 	UpdatedAt    string `json:"updated_at"`
@@ -142,12 +146,14 @@ type inspectRuleResponse struct {
 }
 
 type syncInspectRulePayload struct {
-	ID        *string `json:"id"`
-	Name      string  `json:"name"`
-	Script    *string `json:"script"`
-	Action    int16   `json:"action"`
-	Enabled   bool    `json:"enabled"`
-	SortOrder int     `json:"sort_order"`
+	ID             *string `json:"id"`
+	Name           string  `json:"name"`
+	Script         *string `json:"script"`
+	RuleType       string  `json:"rule_type"`
+	Action         int16   `json:"action"`
+	Enabled        bool    `json:"enabled"`
+	MarkSuspicious bool    `json:"mark_suspicious"`
+	SortOrder      int     `json:"sort_order"`
 }
 
 type syncInspectRulesRequest struct {
@@ -166,9 +172,11 @@ func toInspectRuleListItemResponse(r domain.RuleSummary) inspectRuleListItemResp
 	return inspectRuleListItemResponse{
 		ID:           r.ID.String(),
 		Name:         r.Name,
-		Action:       r.Action,
-		Enabled:      r.Enabled,
-		SortOrder:    r.SortOrder,
+		RuleType:     r.RuleType,
+		Action:         r.Action,
+		Enabled:        r.Enabled,
+		MarkSuspicious: r.MarkSuspicious,
+		SortOrder:      r.SortOrder,
 		ScriptLength: r.ScriptLength,
 		CreatedAt:    r.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:    r.UpdatedAt.UTC().Format(time.RFC3339),
@@ -180,6 +188,7 @@ func toInspectRuleResponse(r domain.Rule) inspectRuleResponse {
 		inspectRuleListItemResponse: toInspectRuleListItemResponse(domain.RuleSummary{
 			ID:           r.ID,
 			Name:         r.Name,
+			RuleType:     r.RuleType,
 			Action:       r.Action,
 			Enabled:      r.Enabled,
 			SortOrder:    r.SortOrder,

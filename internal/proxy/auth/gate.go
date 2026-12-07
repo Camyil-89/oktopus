@@ -39,6 +39,13 @@ func (g *Gate) Require(w stdhttp.ResponseWriter, r *stdhttp.Request) (context.Co
 		realm = "oktopus"
 	}
 
+	proxyAuth := r.Header.Get("Proxy-Authorization")
+	if g.Cache != nil {
+		if id, hit := g.Cache.GetByProxyAuthHeader(proxyAuth); hit {
+			return WithIdentity(r.Context(), id), true
+		}
+	}
+
 	user, pass, ok := ProxyBasicCredentials(r)
 	if !ok {
 		challengeProxyBasic(w, realm)
@@ -62,7 +69,7 @@ func (g *Gate) Require(w stdhttp.ResponseWriter, r *stdhttp.Request) (context.Co
 	}
 
 	if g.Cache != nil {
-		g.Cache.Set(user, pass, id)
+		g.Cache.SetWithProxyAuthHeader(user, pass, proxyAuth, id)
 		g.logLDAP("ldap auth: user=%q groups=%v saved to cache (ttl=%s)", id.Username, id.Groups, g.Cache.TTL())
 	}
 

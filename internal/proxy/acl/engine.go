@@ -29,6 +29,7 @@ type Engine struct {
 	squidDelayAccess []SquidDelayAccess
 	rateLimit        *ratelimit.Runtime
 	squidFast        squidFastPath
+	usesDst          bool
 }
 
 // EmptyEngine — engine без правил (default deny в Decide).

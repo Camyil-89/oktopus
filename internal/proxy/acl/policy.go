@@ -75,7 +75,7 @@ func (pr PolicyRequest) requestFields() RequestFields {
 func (e *Engine) EvaluatePolicy(ctx context.Context, id auth.Identity, pr PolicyRequest, skip map[RuleType]bool) PolicyEvalResult {
 	start := time.Now()
 	fields := pr.requestFields()
-	if needsDstResolve(skip) {
+	if e != nil && e.usesDst && needsDstResolve(skip) {
 		fields = EnrichRequestFieldsDst(ctx, fields)
 	}
 	prepareEnd := time.Now()

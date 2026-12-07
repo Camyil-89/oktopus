@@ -9,6 +9,9 @@ import (
 	"oktopus/internal/api/platform/response"
 	proxyaclservice "oktopus/internal/db/proxyacl/service"
 	proxyinstancesservice "oktopus/internal/db/proxyinstances/service"
+	"oktopus/internal/db/proxyaccesslog/extra"
+	"oktopus/internal/db/proxyaccesslog/repository"
+	proxyaccesslogservice "oktopus/internal/db/proxyaccesslog/service"
 	"oktopus/internal/proxy/metrics"
 	"oktopus/internal/proxy/server"
 	"oktopus/internal/startup"
@@ -23,6 +26,7 @@ type FleetStatusProvider interface {
 type StatusHandler struct {
 	instances *proxyinstancesservice.Service
 	acl       *proxyaclservice.Service
+	logs      *proxyaccesslogservice.Service
 	fleet     FleetStatusProvider
 	auth      *authmw.Guard
 }
@@ -31,9 +35,10 @@ func NewStatusHandler(
 	instances *proxyinstancesservice.Service,
 	acl *proxyaclservice.Service,
 	fleet FleetStatusProvider,
+	logs *proxyaccesslogservice.Service,
 	auth *authmw.Guard,
 ) *StatusHandler {
-	return &StatusHandler{instances: instances, acl: acl, fleet: fleet, auth: auth}
+	return &StatusHandler{instances: instances, acl: acl, logs: logs, fleet: fleet, auth: auth}
 }
 
 func (h *StatusHandler) Get(w http.ResponseWriter, r *http.Request) {
@@ -77,12 +82,46 @@ func (h *StatusHandler) Get(w http.ResponseWriter, r *http.Request) {
 			Traffic:         st.Traffic,
 		})
 	}
-	response.JSON(w, http.StatusOK, proxyStatusResponse{
+	resp := proxyStatusResponse{
 		ProxyActive: active,
 		Traffic:     aggregate,
 		Instances:   instances,
 		Startup:     startup.Timings(),
-	})
+	}
+	if counts := h.suspiciousAccessLogCounts(r); counts != nil {
+		resp.AccessLogSuspicious = counts
+	}
+	response.JSON(w, http.StatusOK, resp)
+}
+
+const statusSuspiciousProbePageSize = 100
+
+func (h *StatusHandler) suspiciousAccessLogCounts(r *http.Request) *accessLogSuspiciousCountsDTO {
+	if h.logs == nil {
+		return nil
+	}
+	pageData, err := h.logs.List(r.Context(), repository.ListFilter{
+		Segment: repository.SegmentAttacks,
+	}, 1, statusSuspiciousProbePageSize)
+	if err != nil {
+		return nil
+	}
+	out := &accessLogSuspiciousCountsDTO{
+		Total:     pageData.Total,
+		Instances: make(map[string]int),
+	}
+	for _, row := range pageData.Items {
+		if row.Viewed != 0 {
+			continue
+		}
+		if !extra.EntryHasDetectedSignals(row.Extra) {
+			continue
+		}
+		out.Signals++
+		inst := row.InstanceID.String()
+		out.Instances[inst]++
+	}
+	return out
 }
 
 func (h *StatusHandler) withAuth(next http.HandlerFunc) http.HandlerFunc {
@@ -98,9 +137,16 @@ type instanceStatusDTO struct {
 	Traffic         metrics.Snapshot                 `json:"traffic"`
 }
 
+type accessLogSuspiciousCountsDTO struct {
+	Total     int64          `json:"total"`
+	Signals   int            `json:"signals"`
+	Instances map[string]int `json:"instances"`
+}
+
 type proxyStatusResponse struct {
-	ProxyActive bool                `json:"proxy_active"`
-	Traffic     metrics.Snapshot    `json:"traffic"`
-	Instances   []instanceStatusDTO `json:"instances"`
-	Startup     startup.TimingsDTO  `json:"startup"`
+	ProxyActive         bool                          `json:"proxy_active"`
+	Traffic             metrics.Snapshot              `json:"traffic"`
+	Instances           []instanceStatusDTO           `json:"instances"`
+	Startup             startup.TimingsDTO            `json:"startup"`
+	AccessLogSuspicious *accessLogSuspiciousCountsDTO `json:"access_log_suspicious,omitempty"`
 }

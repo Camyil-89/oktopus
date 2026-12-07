@@ -61,5 +61,7 @@ func Register(
 		mux.HandleFunc("POST /api/proxy/access-log/report", accessLog.withAuth(accessLog.RunReport))
 		mux.HandleFunc("POST /api/proxy/access-log/report/table", accessLog.withAuth(accessLog.RunReportTable))
 		mux.HandleFunc("POST /api/proxy/access-log/delete", accessLog.withAuth(accessLog.DeleteByPeriod))
+		mux.HandleFunc("POST /api/proxy/access-log/suspicious", accessLog.withAuth(accessLog.SetSuspicious))
+		mux.HandleFunc("POST /api/proxy/access-log/viewed", accessLog.withAuth(accessLog.SetViewed))
 	}
 }

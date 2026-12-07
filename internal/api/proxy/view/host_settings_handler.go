@@ -28,9 +28,10 @@ func (h *HostSettingsHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.JSON(w, http.StatusOK, hostSettingsResponse{
-		ID:                     st.ID.String(),
-		AccessLogRetentionDays: st.AccessLogRetentionDays,
-		UpdatedAt:              st.UpdatedAt.UTC().Format(time.RFC3339),
+		ID:                               st.ID.String(),
+		AccessLogRetentionDays:           st.AccessLogRetentionDays,
+		AccessLogSuspiciousRetentionDays: st.AccessLogSuspiciousRetentionDays,
+		UpdatedAt:                        st.UpdatedAt.UTC().Format(time.RFC3339),
 	})
 }
 
@@ -41,16 +42,18 @@ func (h *HostSettingsHandler) Patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	updated, err := h.host.Update(r.Context(), hostsettingsservice.UpdateInput{
-		AccessLogRetentionDays: body.AccessLogRetentionDays,
+		AccessLogRetentionDays:            body.AccessLogRetentionDays,
+		AccessLogSuspiciousRetentionDays: body.AccessLogSuspiciousRetentionDays,
 	})
 	if err != nil {
 		response.ErrorFrom(w, http.StatusBadRequest, err)
 		return
 	}
 	response.JSON(w, http.StatusOK, hostSettingsResponse{
-		ID:                     updated.ID.String(),
-		AccessLogRetentionDays: updated.AccessLogRetentionDays,
-		UpdatedAt:              updated.UpdatedAt.UTC().Format(time.RFC3339),
+		ID:                               updated.ID.String(),
+		AccessLogRetentionDays:           updated.AccessLogRetentionDays,
+		AccessLogSuspiciousRetentionDays: updated.AccessLogSuspiciousRetentionDays,
+		UpdatedAt:                        updated.UpdatedAt.UTC().Format(time.RFC3339),
 	})
 }
 
@@ -86,11 +89,13 @@ func (h *HostSettingsHandler) withAuth(next http.HandlerFunc) http.HandlerFunc {
 }
 
 type hostSettingsResponse struct {
-	ID                     string `json:"id"`
-	AccessLogRetentionDays int32  `json:"access_log_retention_days"`
-	UpdatedAt              string `json:"updated_at"`
+	ID                               string `json:"id"`
+	AccessLogRetentionDays           int32  `json:"access_log_retention_days"`
+	AccessLogSuspiciousRetentionDays int32  `json:"access_log_suspicious_retention_days"`
+	UpdatedAt                        string `json:"updated_at"`
 }
 
 type hostSettingsPatch struct {
-	AccessLogRetentionDays *int32 `json:"access_log_retention_days"`
+	AccessLogRetentionDays            *int32 `json:"access_log_retention_days"`
+	AccessLogSuspiciousRetentionDays *int32 `json:"access_log_suspicious_retention_days"`
 }

@@ -1,5 +1,11 @@
 "use client";
 
+import { InspectLuaTemplatePicker } from "@/assets/inspect/InspectLuaTemplatePicker";
+import {
+  INSPECT_LUA_EXAMPLES,
+  INSPECT_LUA_RESPONSE_EXAMPLES,
+} from "@/assets/inspect/luaExamples";
+import type { ProxyInspectRuleType } from "@/types/inspect";
 import { MODAL_TEMPLATE_FIELD_HEIGHT_CSS } from "@/assets/modals/modalConfig";
 import { useTranslation } from "@/contexts/LocaleContext";
 import type { ProxyInspectRuleDraft } from "@/types/inspect";
@@ -11,12 +17,13 @@ export type ProxyInspectRuleFormValues = ProxyInspectRuleDraft;
 type ProxyInspectRuleFormFieldsProps = {
   form: FormInstance<ProxyInspectRuleFormValues>;
   readOnly?: boolean;
+  ruleType?: ProxyInspectRuleType;
 };
 
 export function proxyInspectRuleToFormValues(
   rule: Pick<
     ProxyInspectRuleDraft,
-    "name" | "script" | "action" | "enabled" | "sort_order"
+    "name" | "script" | "action" | "enabled" | "mark_suspicious" | "sort_order"
   >,
 ): ProxyInspectRuleFormValues {
   return {
@@ -24,6 +31,7 @@ export function proxyInspectRuleToFormValues(
     script: rule.script,
     action: rule.action,
     enabled: rule.enabled,
+    mark_suspicious: rule.mark_suspicious ?? false,
     sort_order: rule.sort_order,
   };
 }
@@ -31,10 +39,19 @@ export function proxyInspectRuleToFormValues(
 export function ProxyInspectRuleFormFields({
   form,
   readOnly = false,
+  ruleType = "request",
 }: ProxyInspectRuleFormFieldsProps) {
   const { t } = useTranslation();
+  const isResponse = ruleType === "response";
+  const denyLabel = isResponse ? t("inspect.denyResponse") : t("inspect.denyRequest");
+  const allowLabel = isResponse ? t("inspect.allowResponse") : t("inspect.allowRequest");
+  const templateExamples =
+    ruleType === "response" ? INSPECT_LUA_RESPONSE_EXAMPLES : INSPECT_LUA_EXAMPLES;
   return (
     <Form form={form} layout="vertical" className="flex flex-col gap-0">
+      <Form.Item name="rule_type" hidden>
+        <Input />
+      </Form.Item>
       <Tabs
         items={[
           {
@@ -44,6 +61,7 @@ export function ProxyInspectRuleFormFields({
               <div className="flex flex-col gap-0 pt-2">
                 <Form.Item
                   name="name"
+                  preserve
                   label={t("inspect.formName")}
                   rules={readOnly ? undefined : [{ required: true }]}
                 >
@@ -57,12 +75,20 @@ export function ProxyInspectRuleFormFields({
                   <Select
                     disabled={readOnly}
                     options={[
-                      { value: 0, label: t("inspect.denyRequest") },
-                      { value: 1, label: t("inspect.allowRequest") },
+                      { value: 0, label: denyLabel },
+                      { value: 1, label: allowLabel },
                     ]}
                   />
                 </Form.Item>
                 <Form.Item name="enabled" label={t("inspect.formEnabled")} valuePropName="checked">
+                  <Switch disabled={readOnly} />
+                </Form.Item>
+                <Form.Item
+                  name="mark_suspicious"
+                  label={t("inspect.formMarkSuspicious")}
+                  valuePropName="checked"
+                  extra={t("inspect.formMarkSuspiciousHint")}
+                >
                   <Switch disabled={readOnly} />
                 </Form.Item>
               </div>
@@ -74,6 +100,11 @@ export function ProxyInspectRuleFormFields({
             forceRender: true,
             children: (
               <div className="flex flex-col gap-0 pt-2">
+                <InspectLuaTemplatePicker
+                  examples={templateExamples}
+                  form={form}
+                  disabled={readOnly}
+                />
                 <Form.Item
                   className="mb-0"
                   name="script"

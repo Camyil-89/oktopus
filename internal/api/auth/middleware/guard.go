@@ -57,6 +57,6 @@ func (g *Guard) Require(next http.HandlerFunc) http.HandlerFunc {
 			response.Error(w, http.StatusInternalServerError, "auth check failed")
 			return
 		}
-		next(w, r)
+		next(w, r.WithContext(ContextWithUserID(r.Context(), userID)))
 	}
 }

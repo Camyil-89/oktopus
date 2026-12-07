@@ -41,7 +41,7 @@ func (q *Queries) DeleteProxyInspectRulesByInstanceExcept(ctx context.Context, a
 
 const getProxyInspectRule = `-- name: GetProxyInspectRule :one
 SELECT
-    id, instance_id, name, script, action, enabled, sort_order, created_at, updated_at
+    id, instance_id, name, script, rule_type, action, enabled, mark_suspicious, sort_order, created_at, updated_at
 FROM proxy_inspect_rules
 WHERE id = $1
 `
@@ -54,8 +54,10 @@ func (q *Queries) GetProxyInspectRule(ctx context.Context, id uuid.UUID) (ProxyI
 		&i.InstanceID,
 		&i.Name,
 		&i.Script,
+		&i.RuleType,
 		&i.Action,
 		&i.Enabled,
+		&i.MarkSuspicious,
 		&i.SortOrder,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -89,10 +91,10 @@ func (q *Queries) ListProxyInspectRuleInstanceIDs(ctx context.Context) ([]uuid.U
 
 const listProxyInspectRulesByInstance = `-- name: ListProxyInspectRulesByInstance :many
 SELECT
-    id, instance_id, name, script, action, enabled, sort_order, created_at, updated_at
+    id, instance_id, name, script, rule_type, action, enabled, mark_suspicious, sort_order, created_at, updated_at
 FROM proxy_inspect_rules
 WHERE instance_id = $1
-ORDER BY sort_order ASC, created_at ASC
+ORDER BY rule_type ASC, sort_order ASC, created_at ASC
 `
 
 func (q *Queries) ListProxyInspectRulesByInstance(ctx context.Context, instanceID uuid.UUID) ([]ProxyInspectRule, error) {
@@ -109,8 +111,10 @@ func (q *Queries) ListProxyInspectRulesByInstance(ctx context.Context, instanceI
 			&i.InstanceID,
 			&i.Name,
 			&i.Script,
+			&i.RuleType,
 			&i.Action,
 			&i.Enabled,
+			&i.MarkSuspicious,
 			&i.SortOrder,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -127,23 +131,25 @@ func (q *Queries) ListProxyInspectRulesByInstance(ctx context.Context, instanceI
 
 const listProxyInspectRulesSummaryByInstance = `-- name: ListProxyInspectRulesSummaryByInstance :many
 SELECT
-    id, instance_id, name, action, enabled, sort_order,
+    id, instance_id, name, rule_type, action, enabled, mark_suspicious, sort_order,
     length(script) AS script_length, created_at, updated_at
 FROM proxy_inspect_rules
 WHERE instance_id = $1
-ORDER BY sort_order ASC, created_at ASC
+ORDER BY rule_type ASC, sort_order ASC, created_at ASC
 `
 
 type ListProxyInspectRulesSummaryByInstanceRow struct {
-	ID           uuid.UUID          `json:"id"`
-	InstanceID   uuid.UUID          `json:"instance_id"`
-	Name         string             `json:"name"`
-	Action       int16              `json:"action"`
-	Enabled      bool               `json:"enabled"`
-	SortOrder    int32              `json:"sort_order"`
-	ScriptLength float64            `json:"script_length"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	ID             uuid.UUID          `json:"id"`
+	InstanceID     uuid.UUID          `json:"instance_id"`
+	Name           string             `json:"name"`
+	RuleType       string             `json:"rule_type"`
+	Action         int16              `json:"action"`
+	Enabled        bool               `json:"enabled"`
+	MarkSuspicious bool               `json:"mark_suspicious"`
+	SortOrder      int32              `json:"sort_order"`
+	ScriptLength   float64            `json:"script_length"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) ListProxyInspectRulesSummaryByInstance(ctx context.Context, instanceID uuid.UUID) ([]ListProxyInspectRulesSummaryByInstanceRow, error) {
@@ -159,8 +165,10 @@ func (q *Queries) ListProxyInspectRulesSummaryByInstance(ctx context.Context, in
 			&i.ID,
 			&i.InstanceID,
 			&i.Name,
+			&i.RuleType,
 			&i.Action,
 			&i.Enabled,
+			&i.MarkSuspicious,
 			&i.SortOrder,
 			&i.ScriptLength,
 			&i.CreatedAt,
@@ -178,31 +186,35 @@ func (q *Queries) ListProxyInspectRulesSummaryByInstance(ctx context.Context, in
 
 const upsertProxyInspectRule = `-- name: UpsertProxyInspectRule :one
 INSERT INTO proxy_inspect_rules (
-    id, instance_id, name, script, action, enabled, sort_order
+    id, instance_id, name, script, rule_type, action, enabled, mark_suspicious, sort_order
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7
+    $1, $2, $3, $4, $5, $6, $7, $8, $9
 )
 ON CONFLICT (id) DO UPDATE
 SET
     instance_id = EXCLUDED.instance_id,
     name = EXCLUDED.name,
     script = EXCLUDED.script,
+    rule_type = EXCLUDED.rule_type,
     action = EXCLUDED.action,
     enabled = EXCLUDED.enabled,
+    mark_suspicious = EXCLUDED.mark_suspicious,
     sort_order = EXCLUDED.sort_order,
     updated_at = now()
 RETURNING
-    id, instance_id, name, script, action, enabled, sort_order, created_at, updated_at
+    id, instance_id, name, script, rule_type, action, enabled, mark_suspicious, sort_order, created_at, updated_at
 `
 
 type UpsertProxyInspectRuleParams struct {
-	ID         uuid.UUID `json:"id"`
-	InstanceID uuid.UUID `json:"instance_id"`
-	Name       string    `json:"name"`
-	Script     string    `json:"script"`
-	Action     int16     `json:"action"`
-	Enabled    bool      `json:"enabled"`
-	SortOrder  int32     `json:"sort_order"`
+	ID             uuid.UUID `json:"id"`
+	InstanceID     uuid.UUID `json:"instance_id"`
+	Name           string    `json:"name"`
+	Script         string    `json:"script"`
+	RuleType       string    `json:"rule_type"`
+	Action         int16     `json:"action"`
+	Enabled        bool      `json:"enabled"`
+	MarkSuspicious bool      `json:"mark_suspicious"`
+	SortOrder      int32     `json:"sort_order"`
 }
 
 func (q *Queries) UpsertProxyInspectRule(ctx context.Context, arg UpsertProxyInspectRuleParams) (ProxyInspectRule, error) {
@@ -211,8 +223,10 @@ func (q *Queries) UpsertProxyInspectRule(ctx context.Context, arg UpsertProxyIns
 		arg.InstanceID,
 		arg.Name,
 		arg.Script,
+		arg.RuleType,
 		arg.Action,
 		arg.Enabled,
+		arg.MarkSuspicious,
 		arg.SortOrder,
 	)
 	var i ProxyInspectRule
@@ -221,8 +235,10 @@ func (q *Queries) UpsertProxyInspectRule(ctx context.Context, arg UpsertProxyIns
 		&i.InstanceID,
 		&i.Name,
 		&i.Script,
+		&i.RuleType,
 		&i.Action,
 		&i.Enabled,
+		&i.MarkSuspicious,
 		&i.SortOrder,
 		&i.CreatedAt,
 		&i.UpdatedAt,

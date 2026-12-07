@@ -38,9 +38,10 @@ func (r *SettingsRepository) Insert(ctx context.Context, s domain.Settings) (dom
 		dash = domain.DefaultReportsDashboard
 	}
 	row, err := r.q.InsertSettings(ctx, store.InsertSettingsParams{
-		ID:                     s.ID,
-		AccessLogRetentionDays: s.AccessLogRetentionDays,
-		ReportsDashboard:       dash,
+		ID:                               s.ID,
+		AccessLogRetentionDays:           s.AccessLogRetentionDays,
+		AccessLogSuspiciousRetentionDays: s.AccessLogSuspiciousRetentionDays,
+		ReportsDashboard:                 dash,
 	})
 	if err != nil {
 		return domain.Settings{}, fmt.Errorf("postgres insert settings: %w", err)
@@ -50,8 +51,9 @@ func (r *SettingsRepository) Insert(ctx context.Context, s domain.Settings) (dom
 
 func (r *SettingsRepository) Update(ctx context.Context, s domain.Settings) (domain.Settings, error) {
 	row, err := r.q.UpdateSettings(ctx, store.UpdateSettingsParams{
-		ID:                     s.ID,
-		AccessLogRetentionDays: s.AccessLogRetentionDays,
+		ID:                               s.ID,
+		AccessLogRetentionDays:           s.AccessLogRetentionDays,
+		AccessLogSuspiciousRetentionDays: s.AccessLogSuspiciousRetentionDays,
 	})
 	if err != nil {
 		return domain.Settings{}, fmt.Errorf("postgres update settings: %w", err)
@@ -76,10 +78,11 @@ func toDomain(row store.Setting) domain.Settings {
 		dash = domain.DefaultReportsDashboard
 	}
 	return domain.Settings{
-		ID:                     row.ID,
-		AccessLogRetentionDays: row.AccessLogRetentionDays,
-		ReportsDashboard:       dash,
-		CreatedAt:              row.CreatedAt.Time,
-		UpdatedAt:              row.UpdatedAt.Time,
+		ID:                               row.ID,
+		AccessLogRetentionDays:           row.AccessLogRetentionDays,
+		AccessLogSuspiciousRetentionDays: row.AccessLogSuspiciousRetentionDays,
+		ReportsDashboard:                 dash,
+		CreatedAt:                        row.CreatedAt.Time,
+		UpdatedAt:                        row.UpdatedAt.Time,
 	}
 }

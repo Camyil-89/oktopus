@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,7 +20,7 @@ func runProxyLoad(args []string) int {
 	fs := flag.NewFlagSet("load", flag.ExitOnError)
 	urlFlag := fs.String("url", "", "URL для GET через прокси (обязательно)")
 	workers := fs.Int("workers", 10, "число параллельных воркеров")
-	proxyAddr := fs.String("proxy", "127.0.0.1:8080", "адрес HTTP-прокси") // 12.0.0.9:8080
+	proxyAddr := fs.String("proxy", "127.0.0.1:8080", "HTTP-прокси host:port (в PowerShell: -proxy=\"127.0.0.1:8080\")")
 	proxyAuth := fs.String("proxy-auth", "", "login:password (приоритет над proxy-user); пусто = собрать из proxy-user")
 	proxyUser := fs.String("proxy-user", "user", "логин Proxy-Authorization (dev LDAP: user, user2)")
 	proxyPass := fs.String("proxy-password", "user", "пароль для proxy-user")
@@ -43,14 +44,17 @@ func runProxyLoad(args []string) int {
 		fmt.Fprintln(os.Stderr, "load: workers must be >= 1")
 		return 2
 	}
+
+	log.Printf("load: старт (при go run до этой строки может идти компиляция без вывода)")
+
 	if runtime.GOOS == "windows" && *targetRPS == 0 && *workers > 32 {
 		log.Printf("load: на Windows при workers=%d без -target-rps возможны TIME_WAIT и исчерпание портов; рекомендуется -target-rps=1000 -max-conns=64", *workers)
 	}
 
-	proxyURL, err := url.Parse("http://" + *proxyAddr)
+	proxyURL, err := parseLoadProxyURL(*proxyAddr)
 	if err != nil {
-		log.Printf("load: proxy: %v", err)
-		return 1
+		log.Printf("load: %v", err)
+		return 2
 	}
 	authCreds, err := resolveProxyCredentials(*proxyAuth, *proxyUser, *proxyPass)
 	if err != nil {
@@ -65,8 +69,11 @@ func runProxyLoad(args []string) int {
 	maxConns := loadMaxConns(*workers, *maxConnsFlag)
 
 	client := newLoadHTTPClient(proxyURL, maxConns)
+	probeClient := newLoadHTTPClient(proxyURL, maxConns)
+	probeClient.Timeout = 8 * time.Second
 
-	probeDeny, probeErr := probeGET(client, *urlFlag)
+	log.Printf("load: probe: GET %s через прокси %q …", *urlFlag, proxyURL.Host)
+	probeDeny, probeErr := probeGET(probeClient, *urlFlag)
 	if probeErr != nil {
 		log.Printf("load: probe через прокси %s: %v", *proxyAddr, probeErr)
 		return 1
@@ -84,6 +91,9 @@ func runProxyLoad(args []string) int {
 		fmt.Fprintf(os.Stdout, " proxy_auth_user=%q", user)
 	}
 	fmt.Fprintln(os.Stdout)
+	loadFlushStdout()
+
+	log.Printf("load: нагрузка %s, воркеров %d …", *duration, *workers)
 
 	ok, fail := doProxyLoad(client, *urlFlag, *workers, *duration, *ramp, pacer)
 	fmt.Fprintf(os.Stdout, "load: done ok=%d fail=%d avg_rps=%.0f\n",
@@ -203,6 +213,31 @@ func loadLatencyRecord(st *loadLatencyStats, total *time.Duration, d time.Durati
 	}
 }
 
+func loadFlushStdout() {
+	_ = os.Stdout.Sync()
+}
+
+// parseLoadProxyURL разбирает host:port; отсекает обрезанный PowerShell -proxy=127.0.0.1:8080 → 127.
+func parseLoadProxyURL(addr string) (*url.URL, error) {
+	addr = strings.TrimSpace(addr)
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		hint := ""
+		if runtime.GOOS == "windows" && (strings.Count(addr, ".") >= 1 || strings.Count(addr, ":") == 0) {
+			hint = `; в PowerShell укажите -proxy="127.0.0.1:8080" (кавычки обязательны)`
+		}
+		return nil, fmt.Errorf("load: -proxy=%q: ожидается host:port%v (%v)", addr, hint, err)
+	}
+	if host == "" || port == "" {
+		return nil, fmt.Errorf("load: -proxy=%q: пустой host или port", addr)
+	}
+	u, err := url.Parse("http://" + net.JoinHostPort(host, port))
+	if err != nil {
+		return nil, fmt.Errorf("load: proxy URL: %w", err)
+	}
+	return u, nil
+}
+
 func loadMaxConns(workers, flag int) int {
 	if flag > 0 {
 		return flag
@@ -222,7 +257,9 @@ func probeGET(client *http.Client, resourceURL string) (denyACL bool, err error)
 	var lastErr error
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if attempt > 0 {
-			time.Sleep(time.Duration(attempt) * 200 * time.Millisecond)
+			wait := time.Duration(attempt) * 200 * time.Millisecond
+			log.Printf("load: probe: повтор %d/%d через %s …", attempt+1, maxAttempts, wait)
+			time.Sleep(wait)
 		}
 		resp, err := client.Get(resourceURL)
 		if err != nil {
@@ -232,6 +269,7 @@ func probeGET(client *http.Client, resourceURL string) (denyACL bool, err error)
 			}
 			if loadErrRetryable(err) {
 				lastErr = err
+				log.Printf("load: probe: попытка %d/%d: %v", attempt+1, maxAttempts, err)
 				continue
 			}
 			return false, err
@@ -248,6 +286,7 @@ func probeGET(client *http.Client, resourceURL string) (denyACL bool, err error)
 			}
 			return false, fmt.Errorf("status %d", resp.StatusCode)
 		}
+		log.Printf("load: probe: ok HTTP %d", resp.StatusCode)
 		return false, nil
 	}
 	return false, lastErr
@@ -352,6 +391,7 @@ func doProxyLoad(client *http.Client, resourceURL string, workers int, duration 
 			lastOk = okNow
 			fmt.Fprintf(os.Stdout, "[%d/%ds] ok=%d fail=%d rps_1s=%d\n",
 				tick, sec, okNow, failNow, rps1s)
+			loadFlushStdout()
 		}
 	}()
 
@@ -430,6 +470,11 @@ func loadErrRetryable(err error) bool {
 		return false
 	}
 	msg := err.Error()
+	if strings.Contains(msg, "no such host") ||
+		strings.Contains(msg, "unknown host") ||
+		strings.Contains(msg, "invalid argument") {
+		return false
+	}
 	return strings.Contains(msg, "connection refused") ||
 		strings.Contains(msg, "connection reset") ||
 		strings.Contains(msg, "actively refused") ||
@@ -438,6 +483,5 @@ func loadErrRetryable(err error) bool {
 		strings.Contains(msg, "temporary failure") ||
 		strings.Contains(msg, "connectex") ||
 		strings.Contains(msg, "Only one usage of each socket address") ||
-		strings.Contains(msg, "proxyconnect") ||
 		strings.Contains(msg, "no buffer space available")
 }

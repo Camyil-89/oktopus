@@ -160,19 +160,18 @@ func ObserveRequestLineHeadersInstance(r *http.Request, instanceID uuid.UUID, de
 	if r == nil || r.URL == nil {
 		return
 	}
-	n := byteLength(len(r.Method) + len(r.URL.String()) + len(" \r\n"))
-	_ = r.Header.Write(&n)
-	observeUpInstance(instanceID, int(n), denied)
+	n := requestLineHeaderBytes(r)
+	observeUpInstance(instanceID, n, denied)
 }
 
-type byteLength int
-
-func (n *byteLength) Write(p []byte) (int, error) {
-	*n += byteLength(len(p))
-	return len(p), nil
+func requestLineHeaderBytes(r *http.Request) int {
+	n := len(r.Method) + 1 + len(r.URL.String()) + 2 // " \r\n"
+	for k, vv := range r.Header {
+		n += len(k) + 2
+		for _, v := range vv {
+			n += len(v) + 2
+		}
+	}
+	return n + 2
 }
 
-func (n *byteLength) WriteString(s string) (int, error) {
-	*n += byteLength(len(s))
-	return len(s), nil
-}

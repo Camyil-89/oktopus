@@ -37,7 +37,8 @@ func (s *Service) Get(ctx context.Context) (domain.Settings, error) {
 }
 
 type UpdateInput struct {
-	AccessLogRetentionDays *int32
+	AccessLogRetentionDays            *int32
+	AccessLogSuspiciousRetentionDays *int32
 }
 
 func (s *Service) Update(ctx context.Context, patch UpdateInput) (domain.Settings, error) {
@@ -48,7 +49,13 @@ func (s *Service) Update(ctx context.Context, patch UpdateInput) (domain.Setting
 	if patch.AccessLogRetentionDays != nil {
 		cur.AccessLogRetentionDays = *patch.AccessLogRetentionDays
 	}
+	if patch.AccessLogSuspiciousRetentionDays != nil {
+		cur.AccessLogSuspiciousRetentionDays = *patch.AccessLogSuspiciousRetentionDays
+	}
 	if err := proxyaccesslogservice.ValidateRetentionDays(cur.AccessLogRetentionDays); err != nil {
+		return domain.Settings{}, err
+	}
+	if err := proxyaccesslogservice.ValidateRetentionDays(cur.AccessLogSuspiciousRetentionDays); err != nil {
 		return domain.Settings{}, err
 	}
 	updated, err := s.repo.Update(ctx, cur)

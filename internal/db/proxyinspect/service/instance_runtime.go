@@ -21,8 +21,8 @@ func (s *Service) DropInstance(instanceID uuid.UUID) {
 	s.runtimes.Delete(instanceID)
 }
 
-func (s *Service) ActiveRunner(instanceID uuid.UUID) *inspect.Runner {
-	return s.runtimeFor(instanceID).activeRunner()
+func (s *Service) ActiveRunners(instanceID uuid.UUID) *inspect.Runners {
+	return s.runtimeFor(instanceID).activeRunners()
 }
 
 func (s *Service) BootstrapInstance(ctx context.Context, instanceID uuid.UUID) error {
@@ -33,12 +33,12 @@ func (s *Service) BootstrapInstance(ctx context.Context, instanceID uuid.UUID) e
 	rt := s.runtimeFor(instanceID)
 	rev := revisionFromRules(rules)
 	rt.setConfigRevision(rev)
-	runner, err := compileRunner(rules)
+	runners, err := compileRunners(rules)
 	if err != nil {
 		rt.finishBuild(nil, rev, err)
 		return err
 	}
-	rt.finishBuild(runner, rev, nil)
+	rt.finishBuild(runners, rev, nil)
 	return nil
 }
 

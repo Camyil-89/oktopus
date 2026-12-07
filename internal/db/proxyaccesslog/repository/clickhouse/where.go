@@ -38,16 +38,18 @@ func listWhere(f repository.ListFilter) (string, []any) {
 	}
 
 	errPred := accessLogErrorPredicate()
-	attackPred, attackArgs := policyAnomalyPredicate(f.AttackKind, f.PolicyAnomalyQ)
 
 	switch segment {
 	case repository.SegmentTraffic:
 		parts = append(parts, "NOT ("+errPred+")")
-		parts = append(parts, "NOT ("+attackPred+")")
-		args = append(args, attackArgs...)
+		parts = append(parts, "policy_anomaly_attack = 0")
 	case repository.SegmentAttacks:
+		attackPred, attackArgs := listAttackPredicate(f.AttackKinds, f.PolicyAnomalyQ)
 		parts = append(parts, attackPred)
 		args = append(args, attackArgs...)
+		if f.UnviewedOnly {
+			parts = append(parts, "viewed = 0")
+		}
 	case repository.SegmentErrors:
 		parts = append(parts, errPred)
 	}
@@ -60,15 +62,16 @@ func listWhere(f repository.ListFilter) (string, []any) {
 		parts = append(parts, "created_at <= ?")
 		args = append(args, f.To.UTC())
 	}
-	if f.Action == 0 || f.Action == 1 {
-		parts = append(parts, "action = ?")
-		args = append(args, uint8(f.Action))
+	if len(f.Actions) > 0 {
+		parts = append(parts, uuidInClause("action", len(f.Actions)))
+		for _, a := range f.Actions {
+			args = append(args, a)
+		}
 	}
-	if inst := strings.TrimSpace(f.InstanceID); inst != "" {
-		parsed, err := uuid.Parse(inst)
-		if err == nil {
-			parts = append(parts, "instance_id = ?")
-			args = append(args, parsed)
+	if len(f.InstanceIDs) > 0 {
+		parts = append(parts, uuidInClause("instance_id", len(f.InstanceIDs)))
+		for _, id := range f.InstanceIDs {
+			args = append(args, id)
 		}
 	}
 	if id := strings.TrimSpace(f.ID); id != "" {
@@ -82,15 +85,25 @@ func listWhere(f repository.ListFilter) (string, []any) {
 		parts = append(parts, "decision_rule_ref ILIKE ?")
 		args = append(args, "%"+ref+"%")
 	}
-	if id := strings.TrimSpace(f.InspectRuleID); id != "" {
-		parsed, err := uuid.Parse(id)
-		if err == nil {
-			parts = append(parts, "inspect_rule_id = ?")
-			args = append(args, parsed)
+	if len(f.InspectRuleIDs) > 0 {
+		parts = append(parts, uuidInClause("inspect_rule_id", len(f.InspectRuleIDs)))
+		for _, id := range f.InspectRuleIDs {
+			args = append(args, id)
 		}
 	}
 
 	return strings.Join(parts, " AND "), args
+}
+
+func uuidInClause(column string, n int) string {
+	if n <= 0 {
+		return "1 = 0"
+	}
+	placeholders := make([]string, n)
+	for i := range placeholders {
+		placeholders[i] = "?"
+	}
+	return column + " IN (" + strings.Join(placeholders, ", ") + ")"
 }
 
 func accessLogErrorPredicate() string {
@@ -101,18 +114,44 @@ func accessLogErrorPredicate() string {
 	)`
 }
 
-func policyAnomalyPredicate(kind, contains string) (string, []any) {
-	kind = strings.TrimSpace(kind)
+// listAttackPredicate — вкладка «Атаки»: колонка policy_anomaly_attack или поиск по JSON в KV.
+func listAttackPredicate(kinds []string, contains string) (string, []any) {
+	kinds = trimNonEmpty(kinds)
 	contains = strings.TrimSpace(contains)
+	if len(kinds) == 0 && contains == "" {
+		return "policy_anomaly_attack = 1", nil
+	}
+	return policyAnomalyKVPredicate(kinds, contains)
+}
+
+func trimNonEmpty(vals []string) []string {
+	if len(vals) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(vals))
+	for _, v := range vals {
+		v = strings.TrimSpace(v)
+		if v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func policyAnomalyKVPredicate(kinds []string, contains string) (string, []any) {
 	sub := []string{
 		"inspect_rule_id = ?",
 		"field_key = 'policy_anomaly'",
 		"positionCaseInsensitive(field_value, ?) > 0",
 	}
 	args := []any{extra.PolicyAnomalyKVRuleID, policyanomaly.CHSearchDetectTrue}
-	if kind != "" {
-		sub = append(sub, "positionCaseInsensitive(field_value, ?) > 0")
-		args = append(args, policyanomaly.CHSearchKindDetected(kind))
+	if len(kinds) > 0 {
+		kindParts := make([]string, len(kinds))
+		for i, kind := range kinds {
+			kindParts[i] = "positionCaseInsensitive(field_value, ?) > 0"
+			args = append(args, policyanomaly.CHSearchKindDetected(kind))
+		}
+		sub = append(sub, "("+strings.Join(kindParts, " OR ")+")")
 	}
 	if contains != "" {
 		sub = append(sub, "field_value ILIKE ?")

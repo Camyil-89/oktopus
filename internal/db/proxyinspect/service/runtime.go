@@ -11,7 +11,7 @@ type compileRuntime struct {
 	mu sync.RWMutex
 
 	configRevision string
-	published      *inspect.Runner
+	published      *inspect.Runners
 	activeRevision string
 
 	buildStatus     string
@@ -24,7 +24,7 @@ type compileRuntime struct {
 func newCompileRuntime() *compileRuntime {
 	return &compileRuntime{
 		buildStatus: CompileReady,
-		published:   inspect.NewRunner(&inspect.Program{}),
+		published:   inspect.EmptyRunners(),
 	}
 }
 
@@ -55,7 +55,7 @@ func (r *compileRuntime) beginBuild() {
 	r.buildFinishedAt = time.Time{}
 }
 
-func (r *compileRuntime) finishBuild(runner *inspect.Runner, revision string, err error) {
+func (r *compileRuntime) finishBuild(runners *inspect.Runners, revision string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.buildFinishedAt = time.Now().UTC()
@@ -64,16 +64,12 @@ func (r *compileRuntime) finishBuild(runner *inspect.Runner, revision string, er
 		r.buildError = err.Error()
 		return
 	}
-	if runner == nil {
-		runner = inspect.NewRunner(&inspect.Program{})
+	if runners == nil {
+		runners = inspect.EmptyRunners()
 	}
-	r.published = runner
+	r.published = runners
 	r.activeRevision = revision
-	if runner != nil {
-		r.activeRuleCount = runner.RuleCount()
-	} else {
-		r.activeRuleCount = 0
-	}
+	r.activeRuleCount = runners.RuleCount()
 	r.buildStatus = CompileReady
 	r.buildError = ""
 }
@@ -85,11 +81,11 @@ func (r *compileRuntime) setReloadError(msg string) {
 	r.buildError = msg
 }
 
-func (r *compileRuntime) activeRunner() *inspect.Runner {
+func (r *compileRuntime) activeRunners() *inspect.Runners {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if r.published == nil {
-		return inspect.NewRunner(&inspect.Program{})
+		return inspect.EmptyRunners()
 	}
 	return r.published
 }

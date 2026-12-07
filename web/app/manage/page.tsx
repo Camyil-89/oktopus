@@ -8,9 +8,9 @@ import { DashboardTrafficChartsSection } from "@/assets/components/dashboard/Das
 import type {
   ProxyACLCompileStatus,
   ProxyInstanceRuntimeStatus,
-  ProxyRuntimeStatus,
 } from "@/types/proxy";
 import { useApiErrorMessage, useTranslation } from "@/contexts/LocaleContext";
+import { useProxyRuntimePoll } from "@/contexts/ProxyRuntimePollContext";
 import type { TranslateFn } from "@/i18n/translate";
 import { OktopusLoading } from "@/assets/components/oktopus/OktopusLoading";
 import { mergeTrafficBuckets } from "@/utils/mergeTrafficBuckets";
@@ -28,11 +28,8 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
-  startTransition,
 } from "react";
-import { runtimeStatusFingerprint } from "@/utils/runtimeStatusFingerprint";
 import type { ProxyInstance } from "@/types/proxy";
 
 function aclBuildLabel(st: ProxyACLCompileStatus, t: TranslateFn): string {
@@ -199,11 +196,9 @@ export default function ManagePage() {
   const { t, localeTag, apiErrorMessage } = useTranslation();
   const formatApiError = useApiErrorMessage();
   const emDash = t("common.emDash");
-  const [status, setStatus] = useState<ProxyRuntimeStatus | null>(null);
+  const { status, statusError } = useProxyRuntimePoll();
   const [dbInstances, setDbInstances] = useState<ProxyInstance[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const statusFpRef = useRef<string | null>(null);
 
   const loadInstances = useCallback(async () => {
     try {
@@ -220,33 +215,18 @@ export default function ManagePage() {
     }
   }, []);
 
-  const pollRuntime = useCallback(async () => {
-    try {
-      const st = await proxyApi.getProxyRuntimeStatus();
-      const fp = runtimeStatusFingerprint(st);
-      if (fp !== statusFpRef.current) {
-        statusFpRef.current = fp;
-        startTransition(() => {
-          setStatus(st);
-        });
-      }
-      setError(null);
-    } catch (e) {
-      setError(formatApiError(e, t("dashboard.loadFailed")));
-    }
-  }, [formatApiError, t]);
+  const error = statusError
+    ? formatApiError(statusError, t("dashboard.loadFailed"))
+    : null;
 
   useEffect(() => {
     void loadInstances();
-    void pollRuntime();
     const onCatalogChange = () => void loadInstances();
     window.addEventListener(PROXY_INSTANCES_CHANGED_EVENT, onCatalogChange);
-    const timer = setInterval(() => void pollRuntime(), 3000);
     return () => {
-      clearInterval(timer);
       window.removeEventListener(PROXY_INSTANCES_CHANGED_EVENT, onCatalogChange);
     };
-  }, [loadInstances, pollRuntime]);
+  }, [loadInstances]);
 
   const instances = status?.instances ?? [];
   const safeDbInstances = dbInstances ?? [];

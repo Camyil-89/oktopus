@@ -85,6 +85,27 @@ func Test_buildExtraJSON_policyAnomaly_roundTrip(t *testing.T) {
 	}
 }
 
+func Test_buildExtraJSON_inspectSuspicious_roundTrip(t *testing.T) {
+	logID := uuid.MustParse("018f0000-0000-7000-8000-000000000201")
+	raw := buildExtraJSON(accesslog.Entry{
+		InspectSuspicious:         true,
+		InspectSuspiciousRuleID:   "018f0000-0000-7000-8000-000000000301",
+		InspectSuspiciousRuleName: "deny uploads",
+	})
+	parsed := extra.ParseFromJSON(logID, raw)
+	if len(parsed.KV) != 1 || parsed.KV[0].FieldKey != "inspect_suspicious" {
+		t.Fatalf("kv: %+v", parsed.KV)
+	}
+	merged := extra.BuildJSON("", "", "", parsed.KV)
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal(merged, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["inspect_suspicious"] == nil {
+		t.Fatalf("missing inspect_suspicious: %s", merged)
+	}
+}
+
 func Test_buildExtraJSON_inspectRuleLog(t *testing.T) {
 	ruleID := "018f0000-0000-7000-8000-000000000001"
 	raw := buildExtraJSON(accesslog.Entry{
