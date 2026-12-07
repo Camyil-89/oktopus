@@ -137,7 +137,7 @@ func (m *MITM) serveOneRequest(ctx context.Context, clientConn *tls.Conn, br *bu
 	reqCtx = observe.WithMITMClientHelloSNI(reqCtx, defaultHost)
 	req = req.WithContext(reqCtx)
 
-	outReq, d := applyMITMHTTPPolicy(ctx, m.Hooks, req, defaultHost)
+	outReq, d := applyMITMHTTPPolicy(reqCtx, m.Hooks, req, defaultHost)
 
 	proxyhttp.StripHopByHopHeaders(outReq.Header)
 

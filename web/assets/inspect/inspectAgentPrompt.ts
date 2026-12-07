@@ -21,6 +21,7 @@ export const INSPECT_AGENT_REFERENCE = `Proxy inspect (Lua) — Oktopus
 |--------|-----------|
 | Режим tunnel (не MITM) | Request/Response middleware не регистрируются. HTTPS внутри туннеля не разбирается. |
 | ACL не пропустил | Middleware не вызывается. |
+| Request: GET WebSocket upgrade (Upgrade: websocket) | allow без Lua; политика только через ACL (как response при 101). |
 | runner nil или Empty | allow; request — журнал «после ACL» без inspect. |
 | Ошибка Lua (Eval error) | deny запроса (request) или ответа 403 (response). |
 | Совпадение + Action 0 (deny on match) | deny, дальнейшие правила не выполняются. |

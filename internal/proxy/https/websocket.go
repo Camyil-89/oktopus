@@ -29,7 +29,7 @@ func (m *MITM) serveWebSocketUpgrade(
 	reqCtx = observe.WithMITMClientHelloSNI(reqCtx, defaultHost)
 	req = req.WithContext(reqCtx)
 
-	outReq, d := applyMITMHTTPPolicy(ctx, m.Hooks, req, defaultHost)
+	outReq, d := applyMITMHTTPPolicy(reqCtx, m.Hooks, req, defaultHost)
 	outReq.Header.Del("Proxy-Connection")
 
 	if d.Handled() {

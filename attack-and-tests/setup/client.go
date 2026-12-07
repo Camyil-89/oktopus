@@ -75,6 +75,10 @@ func (c *Client) ApplyProxyTestProfile(connectMode, aclText string) (listen stri
 	if err := c.PublishPolicy(aclText); err != nil {
 		return "", fmt.Errorf("acl policy: %w", err)
 	}
+	// run-all-acl оставляет правила Lua-инспекции; в MITM они включаются и ломают PoC без inspect.
+	if err := c.SyncInspectRules(nil); err != nil {
+		return "", fmt.Errorf("inspect clear: %w", err)
+	}
 	return listen, nil
 }
 

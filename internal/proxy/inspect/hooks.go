@@ -10,6 +10,7 @@ import (
 	"oktopus/internal/proxy/hooks"
 	"oktopus/internal/proxy/metrics"
 	"oktopus/internal/proxy/observe"
+	"oktopus/internal/proxy/wsproxy"
 )
 
 // HTTPMiddleware — Lua-инспекция только после ACL allow (см. observe.ACLAllowPassed).
@@ -20,6 +21,15 @@ func HTTPMiddleware(runner *Runner, rec accesslog.Recorder, enabled bool) hooks.
 	}
 	return func(ctx context.Context, req *stdhttp.Request) hooks.Decision {
 		if req == nil || !observe.ACLAllowPassed(req.Context()) {
+			return hooks.AllowDecision()
+		}
+		// RFC 6455 upgrade — не HTTP-тело/upload; request-инспекция не применяется (как 101 в response).
+		if wsproxy.IsWebSocketUpgrade(req) {
+			aclDec, _ := observe.ACLDecisionFrom(req.Context())
+			metrics.ObserveInspectWithPolicy(ctx, 0, metrics.InspectParts{}, aclDec.Spend)
+			if rec != nil {
+				rec.Record(accesslog.FinalHTTPEntryAfterACL(ctx, req, aclDec.RuleRef, aclDec.Spend))
+			}
 			return hooks.AllowDecision()
 		}
 		aclDec, _ := observe.ACLDecisionFrom(req.Context())
