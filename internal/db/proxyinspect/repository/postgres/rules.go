@@ -107,9 +107,11 @@ func upsertParams(r domain.Rule) store.UpsertProxyInspectRuleParams {
 		InstanceID: r.InstanceID,
 		Name:       r.Name,
 		Script:     r.Script,
+		RuleType:   domain.NormalizeRuleType(r.RuleType),
 		Action:     r.Action,
-		Enabled:    r.Enabled,
-		SortOrder:  int32(r.SortOrder),
+		Enabled:        r.Enabled,
+		MarkSuspicious: r.MarkSuspicious,
+		SortOrder:      int32(r.SortOrder),
 	}
 }
 
@@ -119,22 +121,26 @@ func toDomain(row store.ProxyInspectRule) domain.Rule {
 		InstanceID: row.InstanceID,
 		Name:       row.Name,
 		Script:     row.Script,
+		RuleType:   domain.NormalizeRuleType(row.RuleType),
 		Action:     row.Action,
-		Enabled:    row.Enabled,
-		SortOrder:  int(row.SortOrder),
-		CreatedAt:  row.CreatedAt.Time,
-		UpdatedAt:  row.UpdatedAt.Time,
+		Enabled:        row.Enabled,
+		MarkSuspicious: row.MarkSuspicious,
+		SortOrder:      int(row.SortOrder),
+		CreatedAt:      row.CreatedAt.Time,
+		UpdatedAt:      row.UpdatedAt.Time,
 	}
 }
 
 func toDomainSummary(row store.ListProxyInspectRulesSummaryByInstanceRow) domain.RuleSummary {
 	return domain.RuleSummary{
-		ID:           row.ID,
-		InstanceID:   row.InstanceID,
-		Name:         row.Name,
-		Action:       row.Action,
-		Enabled:      row.Enabled,
-		SortOrder:    int(row.SortOrder),
+		ID:             row.ID,
+		InstanceID:     row.InstanceID,
+		Name:           row.Name,
+		RuleType:       domain.NormalizeRuleType(row.RuleType),
+		Action:         row.Action,
+		Enabled:        row.Enabled,
+		MarkSuspicious: row.MarkSuspicious,
+		SortOrder:      int(row.SortOrder),
 		ScriptLength: int(row.ScriptLength),
 		CreatedAt:    row.CreatedAt.Time,
 		UpdatedAt:    row.UpdatedAt.Time,

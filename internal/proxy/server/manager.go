@@ -45,7 +45,7 @@ type Manager struct {
 
 	appliedCfg     config.Config
 	appliedEngine  *acl.Engine
-	appliedInspect *inspect.Runner
+	appliedInspect *inspect.Runners
 }
 
 const (
@@ -57,7 +57,7 @@ const (
 var ErrRuntimeDeferred = errors.New("proxy runtime deferred")
 
 // RuntimeLoader возвращает конфиг и зависимости на каждой итерации цикла запуска.
-type RuntimeLoader func(ctx context.Context) (config.Config, *acl.Engine, *inspect.Runner, error)
+type RuntimeLoader func(ctx context.Context) (config.Config, *acl.Engine, *inspect.Runners, error)
 
 type activeConns struct {
 	mu    sync.Mutex
@@ -188,17 +188,17 @@ func (m *Manager) triggerListenRestart() {
 }
 
 // Apply пересобирает прокси и применяет конфиг (hot reload).
-func (m *Manager) Apply(ctx context.Context, cfg config.Config, aclEngine *acl.Engine, inspectRunner *inspect.Runner) error {
+func (m *Manager) Apply(ctx context.Context, cfg config.Config, aclEngine *acl.Engine, inspectRunners *inspect.Runners) error {
 	cfg = cfg.WithDefaults()
 
 	if m.holder.Load() != nil && m.listen == cfg.Listen &&
 		config.RuntimeEqual(m.appliedCfg, cfg) &&
-		m.appliedEngine == aclEngine && m.appliedInspect == inspectRunner {
+		m.appliedEngine == aclEngine && m.appliedInspect == inspectRunners {
 		return nil
 	}
 
 	authCache := m.prepareAuthCache(cfg.Auth)
-	newSrv, err := New(cfg, m.instanceID, aclEngine, inspectRunner, m.hooks, m.accessRec, m.instanceLogger(), authCache)
+	newSrv, err := New(cfg, m.instanceID, aclEngine, inspectRunners, m.hooks, m.accessRec, m.instanceLogger(), authCache)
 	if err != nil {
 		m.logStartFailure(err)
 		return err
@@ -231,7 +231,7 @@ func (m *Manager) Apply(ctx context.Context, cfg config.Config, aclEngine *acl.E
 		m.httpSrv = srv
 		m.markListeningReady()
 		m.clearStartError()
-		m.rememberApplied(cfg, aclEngine, inspectRunner)
+		m.rememberApplied(cfg, aclEngine, inspectRunners)
 		go m.runServe(ln, srv)
 		return nil
 	}
@@ -242,14 +242,14 @@ func (m *Manager) Apply(ctx context.Context, cfg config.Config, aclEngine *acl.E
 	if m.listening.Load() {
 		m.clearStartError()
 	}
-	m.rememberApplied(cfg, aclEngine, inspectRunner)
+	m.rememberApplied(cfg, aclEngine, inspectRunners)
 	return nil
 }
 
-func (m *Manager) rememberApplied(cfg config.Config, aclEngine *acl.Engine, inspectRunner *inspect.Runner) {
+func (m *Manager) rememberApplied(cfg config.Config, aclEngine *acl.Engine, inspectRunners *inspect.Runners) {
 	m.appliedCfg = cfg
 	m.appliedEngine = aclEngine
-	m.appliedInspect = inspectRunner
+	m.appliedInspect = inspectRunners
 }
 
 func (m *Manager) runServe(ln net.Listener, srv *stdhttp.Server) {
@@ -363,9 +363,9 @@ func (m *Manager) ProxyTraffic() metrics.Snapshot {
 }
 
 // RunContext запускает прокси с фиксированным конфигом до отмены ctx.
-func (m *Manager) RunContext(ctx context.Context, cfg config.Config, aclEngine *acl.Engine, inspectRunner *inspect.Runner) error {
-	return m.RunContextWithLoader(ctx, func(context.Context) (config.Config, *acl.Engine, *inspect.Runner, error) {
-		return cfg, aclEngine, inspectRunner, nil
+func (m *Manager) RunContext(ctx context.Context, cfg config.Config, aclEngine *acl.Engine, inspectRunners *inspect.Runners) error {
+	return m.RunContextWithLoader(ctx, func(context.Context) (config.Config, *acl.Engine, *inspect.Runners, error) {
+		return cfg, aclEngine, inspectRunners, nil
 	})
 }
 
@@ -377,7 +377,7 @@ func (m *Manager) RunContextWithLoader(ctx context.Context, load RuntimeLoader) 
 			return nil
 		}
 
-		cfg, aclEngine, inspectRunner, err := load(ctx)
+		cfg, aclEngine, inspectRunners, err := load(ctx)
 		if err != nil {
 			if errors.Is(err, ErrRuntimeDeferred) {
 				if !waitFor(ctx, proxyListenRetryInterval) {
@@ -389,7 +389,7 @@ func (m *Manager) RunContextWithLoader(ctx context.Context, load RuntimeLoader) 
 			return err
 		}
 
-		err = m.Apply(ctx, cfg, aclEngine, inspectRunner)
+		err = m.Apply(ctx, cfg, aclEngine, inspectRunners)
 		switch {
 		case err != nil && !isListenBindError(err):
 			return err

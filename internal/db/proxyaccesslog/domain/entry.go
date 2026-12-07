@@ -19,6 +19,8 @@ type Entry struct {
 	Action             int16
 	InspectRuleID      *uuid.UUID
 	DeniedBy           *string
-	DecisionRuleRef    string // UUID или system_* — правило, определившее исход
-	Extra              []byte // JSON при insert: search, inspect_error, ctx:log по id правила → ClickHouse KV
+	DecisionRuleRef      string // UUID или system_* — правило, определившее исход
+	PolicyAnomalyAttack uint8 // 1 — AnyDetected() в policy_anomaly (вкладка «Атаки»)
+	Viewed              uint8 // 1 — просмотрено в панели
+	Extra               []byte
 }

@@ -1,6 +1,7 @@
 export type HostSettings = {
   id: string;
   access_log_retention_days: number;
+  access_log_suspicious_retention_days: number;
   updated_at: string;
 };
 
@@ -48,6 +49,7 @@ export type ProxyErrorPagePreviewVariant = "default" | "custom";
 
 export type HostSettingsPatch = Partial<{
   access_log_retention_days: number;
+  access_log_suspicious_retention_days: number;
 }>;
 
 export type ProxyInstancePatch = Partial<{
@@ -218,6 +220,16 @@ export type ProxyStartupTimings = {
   acl_db_sync_ms?: number;
 };
 
+/** Счётчики подозрительного журнала (segment=attacks) в GET /api/proxy/status. */
+export type ProxyAccessLogSuspiciousCounts = {
+  /** Всего записей в сегменте attacks. */
+  total: number;
+  /** С активными признаками в первой странице probe (до 100). */
+  signals: number;
+  /** signals по instance_id в той же выборке. */
+  instances: Record<string, number>;
+};
+
 export type ProxyInstanceRuntimeStatus = {
   id: string;
   listen: string;
@@ -232,6 +244,7 @@ export type ProxyRuntimeStatus = {
   traffic: ProxyTrafficSnapshot;
   instances: ProxyInstanceRuntimeStatus[];
   startup?: ProxyStartupTimings;
+  access_log_suspicious?: ProxyAccessLogSuspiciousCounts;
 };
 
 export type ProxyACLEvaluateStep = {

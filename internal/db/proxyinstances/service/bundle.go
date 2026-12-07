@@ -75,11 +75,13 @@ type instanceBundleACLList struct {
 }
 
 type instanceBundleInspectRule struct {
-	Name      string `json:"name"`
-	Script    string `json:"script"`
-	Action    int16  `json:"action"`
-	Enabled   bool   `json:"enabled"`
-	SortOrder int    `json:"sort_order"`
+	Name           string `json:"name"`
+	Script         string `json:"script"`
+	RuleType       string `json:"rule_type,omitempty"`
+	Action         int16  `json:"action"`
+	Enabled        bool   `json:"enabled"`
+	MarkSuspicious bool   `json:"mark_suspicious,omitempty"`
+	SortOrder      int    `json:"sort_order"`
 }
 
 type instanceBundleInspectRules struct {
@@ -127,11 +129,13 @@ func (s *Service) ExportInstanceBundle(ctx context.Context, instanceID uuid.UUID
 		inspectRules.Rules = make([]instanceBundleInspectRule, len(rules))
 		for i, r := range rules {
 			inspectRules.Rules[i] = instanceBundleInspectRule{
-				Name:      r.Name,
-				Script:    r.Script,
-				Action:    r.Action,
-				Enabled:   r.Enabled,
-				SortOrder: r.SortOrder,
+				Name:           r.Name,
+				Script:         r.Script,
+				RuleType:       r.RuleType,
+				Action:         r.Action,
+				Enabled:        r.Enabled,
+				MarkSuspicious: r.MarkSuspicious,
+				SortOrder:      r.SortOrder,
 			}
 		}
 	}
@@ -255,11 +259,13 @@ func (s *Service) ImportInstanceBundle(ctx context.Context, instanceID uuid.UUID
 		for i, rule := range inspectDoc.Rules {
 			script := rule.Script
 			inputs[i] = proxyinspectservice.SyncRuleInput{
-				Name:      rule.Name,
-				Script:    &script,
-				Action:    rule.Action,
-				Enabled:   rule.Enabled,
-				SortOrder: rule.SortOrder,
+				Name:           rule.Name,
+				Script:         &script,
+				RuleType:       rule.RuleType,
+				Action:         rule.Action,
+				Enabled:        rule.Enabled,
+				MarkSuspicious: rule.MarkSuspicious,
+				SortOrder:      rule.SortOrder,
 			}
 		}
 		if _, err := s.inspect.SyncAndPublish(ctx, instanceID, inputs); err != nil {

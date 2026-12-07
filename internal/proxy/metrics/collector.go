@@ -5,8 +5,8 @@ import (
 	"math"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
-
 )
 
 const window = 5 * time.Minute
@@ -16,47 +16,47 @@ const seriesBucketCount = 30
 
 // TrafficBucket — агрегат запросов за интервал (для графика на дашборде).
 type TrafficBucket struct {
-	T         int64 `json:"t"`
-	Requests  int64 `json:"requests"`
-	Allow     int64 `json:"allow"`
-	Deny      int64 `json:"deny"`
-	BytesUp        int64 `json:"bytes_up"`
-	BytesDown      int64 `json:"bytes_down"`
-	BytesUpAllow   int64 `json:"bytes_up_allow"`
-	BytesUpDeny    int64 `json:"bytes_up_deny"`
-	BytesDownAllow int64 `json:"bytes_down_allow"`
-	BytesDownDeny  int64 `json:"bytes_down_deny"`
+	T                        int64 `json:"t"`
+	Requests                 int64 `json:"requests"`
+	Allow                    int64 `json:"allow"`
+	Deny                     int64 `json:"deny"`
+	BytesUp                  int64 `json:"bytes_up"`
+	BytesDown                int64 `json:"bytes_down"`
+	BytesUpAllow             int64 `json:"bytes_up_allow"`
+	BytesUpDeny              int64 `json:"bytes_up_deny"`
+	BytesDownAllow           int64 `json:"bytes_down_allow"`
+	BytesDownDeny            int64 `json:"bytes_down_deny"`
 }
 
 // Snapshot — трафик за скользящие 5 минут; avg/p95/p99 длительностей — по последним recentLatencyN решениям.
 type Snapshot struct {
-	RequestsPerSecAvg5m      float64         `json:"requests_per_sec_avg_5m"`
-	RequestsPerSecNow5s      float64         `json:"requests_per_sec_now_5s"`
-	Requests1m               int64           `json:"requests_1m"`
-	Allowed5m                int64           `json:"allowed_5m"`
-	Denied5m                 int64           `json:"denied_5m"`
-	DecideDurationUsAvg5m    float64           `json:"decide_duration_us_avg_5m"`
-	DecideDurationUsP955m    int64             `json:"decide_duration_us_p95_5m"`
-	DecideDurationUsP995m    int64             `json:"decide_duration_us_p99_5m"`
-	DecideDurationUsMax5m    int64             `json:"decide_duration_us_max_5m"`
-	DecideBreakdown5m        DecideBreakdown5m `json:"decide_breakdown_5m"`
-	InspectDurationUsAvg5m   float64           `json:"inspect_duration_us_avg_5m"`
-	InspectDurationUsP955m   int64             `json:"inspect_duration_us_p95_5m"`
-	InspectDurationUsP995m   int64             `json:"inspect_duration_us_p99_5m"`
-	InspectBreakdown5m       InspectBreakdown5m `json:"inspect_breakdown_5m"`
-	PolicyDurationUsAvg5m    float64           `json:"policy_duration_us_avg_5m"`
-	PolicyDurationUsP955m    int64             `json:"policy_duration_us_p95_5m"`
-	PolicyDurationUsP995m    int64             `json:"policy_duration_us_p99_5m"`
-	UniqueUsers5m            int             `json:"unique_users_5m"`
-	UniqueSources5m          int             `json:"unique_sources_5m"`
-	ActiveConnections        int             `json:"active_connections"`
-	ActiveWebSocketConnections int           `json:"active_websocket_connections"`
-	AccessLogQueuePending    int             `json:"access_log_queue_pending"`
-	BytesTotalUpAllow        int64           `json:"bytes_total_up_allow"`
-	BytesTotalUpDeny         int64           `json:"bytes_total_up_deny"`
-	BytesTotalDownAllow      int64           `json:"bytes_total_down_allow"`
-	BytesTotalDownDeny       int64           `json:"bytes_total_down_deny"`
-	Buckets10s               []TrafficBucket `json:"buckets_10s"`
+	RequestsPerSecAvg5m          float64            `json:"requests_per_sec_avg_5m"`
+	RequestsPerSecNow5s          float64            `json:"requests_per_sec_now_5s"`
+	Requests1m                   int64              `json:"requests_1m"`
+	Allowed5m                    int64              `json:"allowed_5m"`
+	Denied5m                     int64              `json:"denied_5m"`
+	DecideDurationUsAvg5m        float64            `json:"decide_duration_us_avg_5m"`
+	DecideDurationUsP955m        int64              `json:"decide_duration_us_p95_5m"`
+	DecideDurationUsP995m        int64              `json:"decide_duration_us_p99_5m"`
+	DecideDurationUsMax5m        int64              `json:"decide_duration_us_max_5m"`
+	DecideBreakdown5m            DecideBreakdown5m  `json:"decide_breakdown_5m"`
+	InspectDurationUsAvg5m       float64            `json:"inspect_duration_us_avg_5m"`
+	InspectDurationUsP955m       int64              `json:"inspect_duration_us_p95_5m"`
+	InspectDurationUsP995m       int64              `json:"inspect_duration_us_p99_5m"`
+	InspectBreakdown5m           InspectBreakdown5m `json:"inspect_breakdown_5m"`
+	PolicyDurationUsAvg5m        float64            `json:"policy_duration_us_avg_5m"`
+	PolicyDurationUsP955m        int64              `json:"policy_duration_us_p95_5m"`
+	PolicyDurationUsP995m        int64              `json:"policy_duration_us_p99_5m"`
+	UniqueUsers5m                int                `json:"unique_users_5m"`
+	UniqueSources5m              int                `json:"unique_sources_5m"`
+	ActiveConnections            int                `json:"active_connections"`
+	ActiveWebSocketConnections   int                `json:"active_websocket_connections"`
+	AccessLogQueuePending        int                `json:"access_log_queue_pending"`
+	BytesTotalUpAllow            int64              `json:"bytes_total_up_allow"`
+	BytesTotalUpDeny             int64              `json:"bytes_total_up_deny"`
+	BytesTotalDownAllow          int64              `json:"bytes_total_down_allow"`
+	BytesTotalDownDeny           int64              `json:"bytes_total_down_deny"`
+	Buckets10s                   []TrafficBucket    `json:"buckets_10s"`
 }
 
 type secondBucket struct {
@@ -71,8 +71,9 @@ type secondBucket struct {
 
 // Collector считает метрики на hot path (Observe) и отдаёт снимок для API.
 type Collector struct {
-	mu           sync.Mutex
-	bySec        map[int64]*secondBucket
+	traffic [trafficShardCount]trafficShard
+	ringMu  sync.Mutex
+	mu      sync.Mutex
 	bytesBySec   map[int64]byteTotals
 	liveByteSec  int64
 	liveUpAllow  int64
@@ -83,19 +84,22 @@ type Collector struct {
 	totalUpDeny    uint64
 	totalDownAllow uint64
 	totalDownDeny  uint64
-	pruneSec     int64
-	decideRecent decideRing
-	inspectRecent inspectRing
-	policyRecent nsRing
+	pruneSec       atomic.Int64
+	decideRecent   decideRing
+	inspectRecent  inspectRing
+	policyRecent   nsRing
 }
 
 var defaultCollector = NewCollector()
 
 func NewCollector() *Collector {
-	return &Collector{
-		bySec:      make(map[int64]*secondBucket),
+	c := &Collector{
 		bytesBySec: make(map[int64]byteTotals),
 	}
+	for i := range c.traffic {
+		c.traffic[i].bySec = make(map[int64]*secondBucket)
+	}
+	return c
 }
 
 // RecordDecision регистрирует решение на этом экземпляре (не на process-wide defaultCollector).
@@ -138,11 +142,11 @@ func ObserveInspectWithPolicy(ctx context.Context, spend time.Duration, parts In
 	c := collectorFromContext(ctx)
 	sample := inspectSample{ns: max(0, spend.Nanoseconds()), parts: parts.toNanos()}
 	now := time.Now()
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.ringMu.Lock()
 	c.inspectRecent.push(sample)
 	c.policyRecent.push(max(0, total.Nanoseconds()))
-	c.maybePruneLocked(now)
+	c.ringMu.Unlock()
+	c.tryPruneTraffic(now)
 }
 
 // ObserveInspectDeny — итоговый deny после ACL allow (правило инспекции или сбой Lua).
@@ -164,40 +168,16 @@ func (c *Collector) observe(allow bool, spend time.Duration, parts DecideParts, 
 	now := time.Now()
 	sec := now.Unix()
 
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.noteTraffic(sec, allow, user, source)
 
-	b := c.bySec[sec]
-	if b == nil {
-		b = &secondBucket{}
-		c.bySec[sec] = b
-	}
-	b.requests++
-	if allow {
-		b.allow++
-	} else {
-		b.deny++
-	}
+	c.ringMu.Lock()
 	c.decideRecent.push(decideSample{ns: ns, parts: pns})
 	if withPolicy {
 		c.policyRecent.push(ns)
 	}
-	if user != "" && b.lastUser != user {
-		b.lastUser = user
-		if b.users == nil {
-			b.users = make(map[string]struct{})
-		}
-		b.users[user] = struct{}{}
-	}
-	if ip := SourceIP(source); ip != "" && b.lastSourceIP != ip {
-		b.lastSourceIP = ip
-		if b.sources == nil {
-			b.sources = make(map[string]struct{})
-		}
-		b.sources[ip] = struct{}{}
-	}
+	c.ringMu.Unlock()
 
-	c.maybePruneLocked(now)
+	c.tryPruneTraffic(now)
 }
 
 func (c *Collector) observeInspect(spend time.Duration, parts InspectParts) {
@@ -208,30 +188,16 @@ func (c *Collector) observeInspect(spend time.Duration, parts InspectParts) {
 	pns := parts.toNanos()
 	now := time.Now()
 
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
+	c.ringMu.Lock()
 	c.inspectRecent.push(inspectSample{ns: ns, parts: pns})
-	c.maybePruneLocked(now)
+	c.ringMu.Unlock()
+	c.tryPruneTraffic(now)
 }
 
 func (c *Collector) reclassifyACLAllowAsDeny() {
-	now := time.Now()
-	sec := now.Unix()
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	b := c.bySec[sec]
-	if b == nil {
-		b = &secondBucket{}
-		c.bySec[sec] = b
-	}
-	if b.allow > 0 {
-		b.allow--
-	}
-	b.deny++
-	c.maybePruneLocked(now)
+	sec := time.Now().Unix()
+	c.reclassifyTrafficAllowAsDeny(sec)
+	c.tryPruneTraffic(time.Now())
 }
 
 func (c *Collector) observePolicy(spend time.Duration) {
@@ -241,29 +207,14 @@ func (c *Collector) observePolicy(spend time.Duration) {
 	}
 	now := time.Now()
 
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
+	c.ringMu.Lock()
 	c.policyRecent.push(ns)
-	c.maybePruneLocked(now)
+	c.ringMu.Unlock()
+	c.tryPruneTraffic(now)
 }
 
-func (c *Collector) maybePruneLocked(now time.Time) {
-	sec := now.Unix()
-	if c.pruneSec == sec {
-		return
-	}
-	c.pruneSec = sec
-	c.pruneLocked(now)
-}
-
-func (c *Collector) pruneLocked(now time.Time) {
+func (c *Collector) pruneBytesLocked(now time.Time) {
 	cutoffSec := now.Add(-window).Unix()
-	for k := range c.bySec {
-		if k < cutoffSec {
-			delete(c.bySec, k)
-		}
-	}
 	for k := range c.bytesBySec {
 		if k < cutoffSec {
 			delete(c.bytesBySec, k)
@@ -276,44 +227,18 @@ func (c *Collector) snapshot() Snapshot {
 	cutoffSec := now.Add(-window).Unix()
 
 	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	c.advanceByteSecLocked(now.Unix())
-	c.pruneLocked(now)
-
-	var (
-		totalReq     int64
-		totalAllow   int64
-		totalDeny    int64
-		last5SecReq  int64
-		last60SecReq int64
-		users        = make(map[string]struct{})
-		sources      = make(map[string]struct{})
-	)
+	c.pruneBytesLocked(now)
 
 	nowSec := now.Unix()
-	for sec, b := range c.bySec {
-		if sec < cutoffSec {
-			continue
-		}
-		totalReq += b.requests
-		totalAllow += b.allow
-		totalDeny += b.deny
-		if nowSec-sec < 5 {
-			last5SecReq += b.requests
-		}
-		if nowSec-sec < 60 {
-			last60SecReq += b.requests
-		}
-		for u := range b.users {
-			users[u] = struct{}{}
-		}
-		for s := range b.sources {
-			sources[s] = struct{}{}
-		}
-	}
+	totalReq, totalAllow, totalDeny, last5SecReq, last60SecReq, users, sources := c.aggregateTraffic(cutoffSec, nowSec)
 
+	c.ringMu.Lock()
 	decideSamples := c.decideRecent.samples()
+	inspectSamples := c.inspectRecent.samples()
+	policyNs := c.policyRecent.values()
+	c.ringMu.Unlock()
+
 	var decideNs []int64
 	for _, s := range decideSamples {
 		decideNs = append(decideNs, s.ns)
@@ -321,47 +246,48 @@ func (c *Collector) snapshot() Snapshot {
 	avgUs, decideP95, decideP99, maxUs := statsFromNs(decideNs)
 	avgBreakdown := breakdownFromDecideSamples(decideSamples)
 
-	inspectSamples := c.inspectRecent.samples()
 	var inspectNs []int64
 	for _, s := range inspectSamples {
 		inspectNs = append(inspectNs, s.ns)
 	}
 	avgInspectUs, inspectP95, inspectP99, _ := statsFromNs(inspectNs)
 	avgInspectBreakdown := breakdownFromInspectSamples(inspectSamples)
-
-	policyNs := c.policyRecent.values()
 	avgPolicyUs, policyP95, policyP99, _ := statsFromNs(policyNs)
 
-	upA := c.totalUpAllow
-	upD := c.totalUpDeny
-	downA := c.totalDownAllow
-	downD := c.totalDownDeny
+	upA := atomic.LoadUint64(&c.totalUpAllow)
+	upD := atomic.LoadUint64(&c.totalUpDeny)
+	downA := atomic.LoadUint64(&c.totalDownAllow)
+	downD := atomic.LoadUint64(&c.totalDownDeny)
+
+	buckets := c.buckets10sLocked(now)
+
+	c.mu.Unlock()
 
 	return Snapshot{
-		RequestsPerSecAvg5m:   float64(totalReq) / window.Seconds(),
-		RequestsPerSecNow5s:   float64(last5SecReq) / 5,
-		Requests1m:            last60SecReq,
-		Allowed5m:             totalAllow,
-		Denied5m:              totalDeny,
-		DecideDurationUsAvg5m: avgUs,
-		DecideDurationUsP955m: decideP95,
-		DecideDurationUsP995m: decideP99,
-		DecideDurationUsMax5m: maxUs,
-		DecideBreakdown5m:     avgBreakdown,
-		InspectDurationUsAvg5m: avgInspectUs,
-		InspectDurationUsP955m: inspectP95,
-		InspectDurationUsP995m: inspectP99,
-		InspectBreakdown5m:     avgInspectBreakdown,
-		PolicyDurationUsAvg5m:  avgPolicyUs,
-		PolicyDurationUsP955m:  policyP95,
-		PolicyDurationUsP995m:  policyP99,
-		UniqueUsers5m:          len(users),
-		UniqueSources5m:       len(sources),
-		BytesTotalUpAllow:     int64(upA),
-		BytesTotalUpDeny:      int64(upD),
-		BytesTotalDownAllow:   int64(downA),
-		BytesTotalDownDeny:    int64(downD),
-		Buckets10s:            c.buckets10sLocked(now),
+		RequestsPerSecAvg5m:        float64(totalReq) / window.Seconds(),
+		RequestsPerSecNow5s:        float64(last5SecReq) / 5,
+		Requests1m:                 last60SecReq,
+		Allowed5m:                  totalAllow,
+		Denied5m:                   totalDeny,
+		DecideDurationUsAvg5m:      avgUs,
+		DecideDurationUsP955m:      decideP95,
+		DecideDurationUsP995m:      decideP99,
+		DecideDurationUsMax5m:      maxUs,
+		DecideBreakdown5m:          avgBreakdown,
+		InspectDurationUsAvg5m:     avgInspectUs,
+		InspectDurationUsP955m:     inspectP95,
+		InspectDurationUsP995m:     inspectP99,
+		InspectBreakdown5m:         avgInspectBreakdown,
+		PolicyDurationUsAvg5m:      avgPolicyUs,
+		PolicyDurationUsP955m:      policyP95,
+		PolicyDurationUsP995m:      policyP99,
+		UniqueUsers5m:              len(users),
+		UniqueSources5m:            len(sources),
+		BytesTotalUpAllow:          int64(upA),
+		BytesTotalUpDeny:           int64(upD),
+		BytesTotalDownAllow:        int64(downA),
+		BytesTotalDownDeny:         int64(downD),
+		Buckets10s:                 buckets,
 	}
 }
 
@@ -376,19 +302,7 @@ func (c *Collector) buckets10sLocked(now time.Time) []TrafficBucket {
 		out[i] = TrafficBucket{T: bucketIdx * seriesBucketSec}
 	}
 
-	for sec, b := range c.bySec {
-		bucketIdx := sec / seriesBucketSec
-		if bucketIdx < startBucket || bucketIdx > endBucket {
-			continue
-		}
-		i := int(bucketIdx - startBucket)
-		if i < 0 || i >= seriesBucketCount {
-			continue
-		}
-		out[i].Requests += b.requests
-		out[i].Allow += b.allow
-		out[i].Deny += b.deny
-	}
+	c.mergeTrafficIntoBuckets(out, startBucket, endBucket)
 	c.mergeBytesIntoBucketsLocked(now, out)
 	return out
 }

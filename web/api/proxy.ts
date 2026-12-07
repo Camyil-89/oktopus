@@ -232,8 +232,19 @@ export function downloadProxyCAKey(instanceId: string) {
   return downloadFile(inst(instanceId, "/ca/key"), "ca.key");
 }
 
+let proxyRuntimeStatusInflight: Promise<ProxyRuntimeStatus> | null = null;
+
+/** Один HTTP-запрос при параллельных вызовах (poll + Strict Mode). */
 export async function getProxyRuntimeStatus() {
-  return fetchApi<ProxyRuntimeStatus>("/api/proxy/status", "GET");
+  if (!proxyRuntimeStatusInflight) {
+    proxyRuntimeStatusInflight = fetchApi<ProxyRuntimeStatus>(
+      "/api/proxy/status",
+      "GET",
+    ).finally(() => {
+      proxyRuntimeStatusInflight = null;
+    });
+  }
+  return proxyRuntimeStatusInflight;
 }
 
 export async function getProxyACLPolicy(instanceId: string) {
@@ -398,8 +409,10 @@ function buildAccessLogQuery(params: ListProxyAccessLogParams) {
   if (params.search_only) q.set("search_only", "true");
   if (params.from) q.set("from", params.from);
   if (params.to) q.set("to", params.to);
-  if (params.action === "0" || params.action === "1") {
-    q.set("action", params.action);
+  for (const action of params.actions ?? []) {
+    if (action === "0" || action === "1") {
+      q.append("action", action);
+    }
   }
   if (params.error_kind) {
     q.set("error_kind", params.error_kind);
@@ -407,8 +420,10 @@ function buildAccessLogQuery(params: ListProxyAccessLogParams) {
   if (params.segment) {
     q.set("segment", params.segment);
   }
-  if (params.attack_kind) {
-    q.set("attack_kind", params.attack_kind);
+  for (const kind of params.attack_kinds ?? []) {
+    if (kind) {
+      q.append("attack_kind", kind);
+    }
   }
   if (params.policy_anomaly_q) {
     q.set("policy_anomaly_q", params.policy_anomaly_q);
@@ -416,21 +431,43 @@ function buildAccessLogQuery(params: ListProxyAccessLogParams) {
   if (params.decision_rule_ref) {
     q.set("decision_rule_ref", params.decision_rule_ref);
   }
-  if (params.inspect_rule_id) {
-    q.set("inspect_rule_id", params.inspect_rule_id);
+  for (const id of params.inspect_rule_ids ?? []) {
+    if (id) {
+      q.append("inspect_rule_id", id);
+    }
   }
-  if (params.instance_id) {
-    q.set("instance_id", params.instance_id);
+  for (const id of params.instance_ids ?? []) {
+    if (id) {
+      q.append("instance_id", id);
+    }
+  }
+  if (params.unviewed_only) {
+    q.set("unviewed_only", "true");
   }
   const s = q.toString();
   return s ? `?${s}` : "";
 }
 
+const accessLogListInflight = new Map<
+  string,
+  Promise<ProxyAccessLogListResponse>
+>();
+
+/** Один HTTP-запрос при параллельных list с одинаковыми query. */
 export async function listProxyAccessLog(params: ListProxyAccessLogParams) {
-  return fetchApi<ProxyAccessLogListResponse>(
-    `/api/proxy/access-log${buildAccessLogQuery(params)}`,
+  const query = buildAccessLogQuery(params);
+  const inflight = accessLogListInflight.get(query);
+  if (inflight) {
+    return inflight;
+  }
+  const req = fetchApi<ProxyAccessLogListResponse>(
+    `/api/proxy/access-log${query}`,
     "GET",
-  );
+  ).finally(() => {
+    accessLogListInflight.delete(query);
+  });
+  accessLogListInflight.set(query, req);
+  return req;
 }
 
 export async function deleteProxyAccessLogByPeriod(
@@ -441,6 +478,44 @@ export async function deleteProxyAccessLogByPeriod(
     "POST",
     body,
   );
+}
+
+export async function setProxyAccessLogSuspicious(body: {
+  id: string;
+  suspicious: boolean;
+}) {
+  return fetchApi<import("@/types/accessLog").ProxyAccessLogRow>(
+    "/api/proxy/access-log/suspicious",
+    "POST",
+    body,
+  );
+}
+
+export async function setProxyAccessLogViewed(body: {
+  id: string;
+  viewed: boolean;
+}) {
+  return fetchApi<import("@/types/accessLog").ProxyAccessLogRow>(
+    "/api/proxy/access-log/viewed",
+    "POST",
+    body,
+  );
+}
+
+export async function setProxyAccessLogViewedBatch(body: {
+  ids: string[];
+  viewed: boolean;
+}) {
+  return fetchApi<{ updated: number }>("/api/proxy/access-log/viewed", "POST", body);
+}
+
+/** Все непросмотренные записи с признаками риска (attacks); без instance_id — все инстансы. */
+export async function markAllProxyAccessLogUnviewedSignals(instanceId?: string) {
+  return fetchApi<{ updated: number }>("/api/proxy/access-log/viewed", "POST", {
+    all_unviewed_signals: true,
+    viewed: true,
+    instance_id: instanceId?.trim() || undefined,
+  });
 }
 
 export async function runProxyAccessLogReport(spec: AccessLogReportSpec) {

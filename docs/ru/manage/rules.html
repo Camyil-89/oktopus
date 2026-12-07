@@ -162,9 +162,12 @@
                       <button type="button" class="ui-mock-tab is-active tour-zone" tabindex="0" data-mock-tab="acl"
                         data-tour-title="Вкладка ACL"
                         data-tour-body="Squid-конфиг: acl и http_access, Lists. Нажмите, чтобы вернуться к этой вкладке.">ACL / http_access</button>
-                      <button type="button" class="ui-mock-tab tour-zone" tabindex="0" data-mock-tab="inspect"
-                        data-tour-title="Вкладка Инспекция"
-                        data-tour-body="Lua-правила для исходящих HTTP после allow по ACL. Работает только в режиме MITM. Нажмите, чтобы открыть макет вкладки.">Инспекция</button>
+                      <button type="button" class="ui-mock-tab tour-zone" tabindex="0" data-mock-tab="inspect-request"
+                        data-tour-title="Инспекция исходящих"
+                        data-tour-body="Lua на исходящих HTTP после allow по ACL. Только MITM.">Инспекция исходящих</button>
+                      <button type="button" class="ui-mock-tab tour-zone" tabindex="0" data-mock-tab="inspect-response"
+                        data-tour-title="Инспекция входящих"
+                        data-tour-body="Lua на ответах origin перед отдачей клиенту. Только MITM.">Инспекция входящих</button>
                     </div>
                     <div class="ui-mock-tab-panels">
                       <div class="ui-mock-tab-panel is-active" data-mock-tab-panel="acl">
@@ -181,7 +184,7 @@ http_access deny all</div>
                           </div>
                         </div>
                       </div>
-                      <div class="ui-mock-tab-panel" data-mock-tab-panel="inspect">
+                      <div class="ui-mock-tab-panel" data-mock-tab-panel="inspect-request">
                         <div class="ui-mock-alert tour-zone" tabindex="0"
                           data-tour-title="Требуется MITM"
                           data-tour-body="Если прокси в режиме tunnel, карточка затемняется и показывается предупреждение: инспекция возможна только при MITM и доверенном CA на клиентах.">
@@ -210,6 +213,17 @@ http_access deny all</div>
                           data-tour-body="Сворачиваемые блоки Lua API и примеры; в модальном окне правила — полный скрипт, имя, allow/deny, проверка синтаксиса.">
                           <p class="ui-mock-panel-title">Lua API · пример</p>
                           <div class="ui-mock-editor ui-mock-editor--snippet">if ctx.method == "POST" then return 0 end</div>
+                        </div>
+                      </div>
+                      <div class="ui-mock-tab-panel" data-mock-tab-panel="inspect-response">
+                        <div class="ui-mock-panel tour-zone" tabindex="0"
+                          data-tour-title="Инспекция входящих"
+                          data-tour-body="Те же элементы, что на исходящих: порядок правил, Lua на ответе origin (скачивания, Content-Disposition).">
+                          <p class="ui-mock-panel-title">Инспекция входящих ответов</p>
+                          <div class="ui-mock-table-wrap">
+                            <div class="ui-mock-table-head" style="grid-template-columns:28px 1fr 0.7fr 0.5fr"><span>№</span><span>Имя</span><span>Действие</span><span>Вкл</span></div>
+                            <div class="ui-mock-table-row" style="grid-template-columns:28px 1fr 0.7fr 0.5fr"><span>1</span><span>block_exe_download</span><span class="ui-mock-tag-deny">deny</span><span>●</span></div>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -241,7 +255,7 @@ http_access deny all</div>
             <p>Подробный справочник по директивам, типам <code>acl</code> и примерам — на странице <a href="rules-acl-syntax.html">Синтаксис ACL</a> в меню «Справочник».</p>
 
             <h2 id="mr-inspect">Инспекция (кратко)</h2>
-            <p>Добавьте правило с именем, включите его, напишите Lua-скрипт. При совпадении можно разрешить или запретить запрос. Если вкладка сообщает, что нужен MITM — переключите режим в <a href="proxy.html">настройках инстанса</a> и раздайте корневой сертификат клиентам. У каждого инстанса своя политика ACL и свой набор правил инспекции; общие только именованные Lists.</p>
+            <p>Рядом с ACL — вкладки <strong>Инспекция исходящих</strong> и <strong>Инспекция входящих</strong> (ответы клиенту); у каждой свой порядок правил. Добавьте правило с именем, включите его, напишите Lua или выберите шаблон в модалке. Для своих шаблонов исходящих при сборке фронта правьте <code>web/assets/inspect/luaExamples.custom.ts</code>. При совпадении — разрешить или запретить (для ответа запрет — 403 вместо тела). Нужен <strong>MITM</strong> и CA на клиентах — см. <a href="proxy.html">настройки инстанса</a>. У каждого инстанса свои ACL и правила инспекции; общие только Lists.</p>
 
           </article>
 

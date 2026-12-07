@@ -1,8 +1,12 @@
+export type ProxyInspectRuleType = "request" | "response";
+
 export type ProxyInspectRuleListItem = {
   id: string;
   name: string;
+  rule_type: ProxyInspectRuleType;
   action: 0 | 1;
   enabled: boolean;
+  mark_suspicious: boolean;
   sort_order: number;
   script_length: number;
   created_at: string;
@@ -29,8 +33,10 @@ export type ProxyInspectRuleDraft = {
   id?: string;
   name: string;
   script: string;
+  rule_type?: ProxyInspectRuleType;
   action: 0 | 1;
   enabled: boolean;
+  mark_suspicious: boolean;
   sort_order: number;
 };
 

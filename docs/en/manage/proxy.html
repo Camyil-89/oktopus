@@ -128,7 +128,7 @@
           <article class="doc doc-page">
             <p class="text-[10.5px] font-mono uppercase tracking-[0.18em] text-teal-300/70 mb-3">Control panel</p>
             <h1 class="text-[26px] font-medium text-zinc-100 tracking-tight leading-tight">Proxy settings</h1>
-            <p class="lead">Route <code>/manage/instances/{id}/settings</code> — settings for one proxy instance: listen, enabled flag, tunnel/MITM, CA, auth, and block pages.</p>
+            <p class="lead">Route <code>/manage/instances/{id}/settings</code> — settings for one proxy instance. Tabs: <strong>General</strong> (network, instance, export, CA), <strong>Authorization</strong>, <strong>Pages</strong> (403 and 502).</p>
 
             <h2 id="mp-tour">Interface</h2>
             <div class="ui-mock-wrap">
@@ -158,18 +158,41 @@
                     <span class="ui-mock-lang">EN ▾</span>
                   </header>
                   <div class="ui-mock-content ui-mock-scroll">
-                    <div class="ui-mock-panel tour-zone" tabindex="0" data-tour-title="Listen & mode" data-tour-body="Listen address, enabled switch, connect_mode tunnel or mitm; per-instance PATCH.">
-                      <p class="ui-mock-panel-title">Proxy</p>
-                      <div class="ui-mock-form-row"><span class="k">Port</span><span class="v">8080</span></div>
-                      <div class="ui-mock-form-row"><span class="k">Mode</span><span class="v" style="color:#5eead4">tunnel</span></div>
+                    <div class="ui-mock-tabs" data-mock-tabs>
+                      <button type="button" class="ui-mock-tab is-active tour-zone" tabindex="0" data-mock-tab="main"
+                        data-tour-title="General"
+                        data-tour-body="Network (listen, enabled, tunnel/MITM), rename/delete instance, ZIP export/import, root CA.">General</button>
+                      <button type="button" class="ui-mock-tab tour-zone" tabindex="0" data-mock-tab="auth"
+                        data-tour-title="Authorization"
+                        data-tour-body="Proxy auth: static or LDAP, realm, login cache TTL.">Authorization</button>
+                      <button type="button" class="ui-mock-tab tour-zone" tabindex="0" data-mock-tab="pages"
+                        data-tour-title="Pages"
+                        data-tour-body="403 (ACL) and 502 (gateway) HTML, upload and preview.">Pages</button>
                     </div>
-                    <div class="ui-mock-panel tour-zone" tabindex="0" data-tour-title="MITM CA" data-tour-body="Generate or upload root CA; download for clients in MITM mode.">
-                      <p class="ui-mock-panel-title">CA certificate</p>
-                      <span class="ui-mock-btn">Download CA</span>
-                    </div>
-                    <div class="ui-mock-panel tour-zone" tabindex="0" data-tour-title="Block pages" data-tour-body="HTML shown on ACL deny and gateway errors.">
-                      <p class="ui-mock-panel-title">User-facing pages</p>
-                      <div class="ui-mock-form-row"><span class="k">Forbidden</span><span class="v">configured</span></div>
+                    <div class="ui-mock-tab-panels">
+                      <div class="ui-mock-tab-panel is-active" data-mock-tab-panel="main">
+                        <div class="ui-mock-panel tour-zone" tabindex="0" data-tour-title="Network" data-tour-body="Listen, enabled, connect_mode tunnel or mitm; instance PATCH.">
+                          <p class="ui-mock-panel-title">Network</p>
+                          <div class="ui-mock-form-row"><span class="k">Port</span><span class="v">8080</span></div>
+                          <div class="ui-mock-form-row"><span class="k">Mode</span><span class="v" style="color:#5eead4">tunnel</span></div>
+                        </div>
+                        <div class="ui-mock-panel tour-zone" tabindex="0" data-tour-title="MITM CA" data-tour-body="Generate or upload root CA; download for clients.">
+                          <p class="ui-mock-panel-title">CA certificate</p>
+                          <span class="ui-mock-btn">Download CA</span>
+                        </div>
+                      </div>
+                      <div class="ui-mock-tab-panel" data-mock-tab-panel="auth">
+                        <div class="ui-mock-panel tour-zone" tabindex="0" data-tour-title="Auth" data-tour-body="Enable auth, LDAP/static backend, accounts.">
+                          <p class="ui-mock-panel-title">Authorization</p>
+                          <div class="ui-mock-form-row"><span class="k">Require auth</span><span class="v">yes</span></div>
+                        </div>
+                      </div>
+                      <div class="ui-mock-tab-panel" data-mock-tab-panel="pages">
+                        <div class="ui-mock-panel tour-zone" tabindex="0" data-tour-title="Block pages" data-tour-body="HTML on ACL deny and gateway errors.">
+                          <p class="ui-mock-panel-title">403 / 502</p>
+                          <div class="ui-mock-form-row"><span class="k">403</span><span class="v">template</span></div>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>

@@ -125,6 +125,9 @@ func TestBatcherCapsBatchesWhileFlushIsBlocked(t *testing.T) {
 		for range 7 {
 			b.Record(accesslog.Entry{})
 		}
+		for b.QueueDepth() < 7 {
+			synctest.Wait()
+		}
 		depth := b.QueueDepth()
 		close(release)
 		b.Close()

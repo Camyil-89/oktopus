@@ -13,6 +13,8 @@ type MatchResult struct {
 	Deny     bool
 	RuleID   string
 	RuleName string
+	// MarkSuspicious — правило с флагом «пометить подозрительным» совпало.
+	MarkSuspicious bool
 	// RuleLogs — данные ctx:log по id правила (пишутся в extra журнала).
 	RuleLogs map[string]map[string]any
 }
@@ -52,80 +54,24 @@ func (r *Runner) RuleCount() int {
 // Eval прогоняет правила по порядку: DENY при совпадении — сразу выход;
 // ALLOW при совпадении — продолжаем; если DENY не сработал — итог ALLOW.
 func (r *Runner) Eval(c RequestContext) (MatchResult, error) {
-	if r.Empty() {
-		return MatchResult{}, nil
-	}
-	L, ok := r.pool.Get().(*lua.LState)
-	if !ok {
-		L = lua.NewState()
-		_ = L.DoString(r.program.source)
-	}
-	defer r.pool.Put(L)
 	c.Method = strings.ToUpper(c.Method)
-	ctxFuncs := newRequestContextFuncs(L, c)
+	return r.withState(func(L *lua.LState) (MatchResult, error) {
+		ctxFuncs := newRequestContextFuncs(L, c)
+		return r.runRules(L, func(scratch *map[string]any) {
+			pushRequestContext(L, c, scratch, ctxFuncs)
+		})
+	})
+}
 
-	var lastAllow MatchResult
-	var ruleLogs map[string]map[string]any
-
-	for i, rule := range r.program.rules {
-		fn := L.GetGlobal(r.program.functionNames[i])
-		if fn.Type() != lua.LTFunction {
-			continue
-		}
-		var scratch map[string]any
-		L.Push(fn)
-		pushRequestContext(L, c, &scratch, ctxFuncs)
-		if err := L.PCall(1, 1, nil); err != nil {
-			if ruleLogs == nil {
-				ruleLogs = make(map[string]map[string]any)
-			}
-			return MatchResult{RuleLogs: ruleLogs}, err
-		}
-		matched := false
-		if L.GetTop() > 0 {
-			matched = inspectReturnMatched(L, 1)
-			L.Pop(1)
-		}
-		if len(scratch) > 0 {
-			if ruleLogs == nil {
-				ruleLogs = make(map[string]map[string]any)
-			}
-			ruleLogs[rule.ID.String()] = scratch
-		}
-		if !matched {
-			continue
-		}
-		if rule.Action == 0 {
-			if ruleLogs == nil {
-				ruleLogs = make(map[string]map[string]any)
-			}
-			return MatchResult{
-				Matched:  true,
-				Deny:     true,
-				RuleID:   rule.ID.String(),
-				RuleName: rule.Name,
-				RuleLogs: ruleLogs,
-			}, nil
-		}
-		lastAllow = MatchResult{
-			Matched:  true,
-			Deny:     false,
-			RuleID:   rule.ID.String(),
-			RuleName: rule.Name,
-			RuleLogs: ruleLogs,
-		}
-	}
-	if lastAllow.Matched {
-		if ruleLogs == nil {
-			ruleLogs = make(map[string]map[string]any)
-		}
-		lastAllow.RuleLogs = ruleLogs
-		return lastAllow, nil
-	}
-	if len(ruleLogs) > 0 {
-		return MatchResult{RuleLogs: ruleLogs}, nil
-	}
-	return MatchResult{}, nil
+// EvalResponse — те же правила и семантика, контекст запроса + ответ origin.
+func (r *Runner) EvalResponse(c ResponseContext) (MatchResult, error) {
+	c.Request.Method = strings.ToUpper(c.Request.Method)
+	return r.withState(func(L *lua.LState) (MatchResult, error) {
+		ctxFuncs := newResponseContextFuncs(L, c)
+		return r.runRules(L, func(scratch *map[string]any) {
+			pushResponseContext(L, c, scratch, ctxFuncs)
+		})
+	})
 }
 
 func fmtInspectFn(i int) string {

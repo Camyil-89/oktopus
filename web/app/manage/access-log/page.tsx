@@ -3,12 +3,15 @@
 import { ApiError } from "@/api/base";
 import {
   deleteProxyAccessLogByPeriod,
-  listProxyAccessLog,
   listAllProxyInspectRules,
   patchHostSettings,
 } from "@/api/proxy";
+import { AccessLogCreatedAtCell } from "@/assets/components/accessLog/AccessLogCreatedAtCell";
+import { AccessLogMarkAllViewedButton } from "@/assets/components/accessLog/AccessLogMarkAllViewedButton";
+import { AccessLogSegmentTabs } from "@/assets/components/accessLog/AccessLogSegmentTabs";
 import { AccessLogDecisionRuleCell } from "@/assets/components/AccessLogDecisionRuleCell";
 import { AccessLogRuleNameCell } from "@/assets/components/AccessLogRuleNameCell";
+import { useProxyRuntimePollOptional } from "@/contexts/ProxyRuntimePollContext";
 import { AccessLogDeletePeriodModal } from "@/assets/modals/AccessLogDeletePeriodModal";
 import { AccessLogDetailModal } from "@/assets/modals/AccessLogDetailModal";
 import {
@@ -27,19 +30,20 @@ import {
 import { AccessLogActionTag } from "@/utils/accessLogAction";
 import type { AccessLogActionCode } from "@/utils/accessLogAction";
 import {
-  accessLogActionToListParams,
+  accessLogFiltersActive,
   migrateAccessLogSegmentFromStorage,
-  parseAccessLogActionFilter,
+  parseStoredAccessLogFilters,
 } from "@/utils/accessLogFilters";
 import {
-  ACCESS_LOG_SEGMENT_LABEL_KEYS,
-  ACCESS_LOG_SEGMENTS,
+  accessLogPageUnreadSignalsCount,
+  fetchAccessLogListForUi,
+} from "@/utils/accessLogListFetch";
+import { accessLogSuspiciousSignalsCount } from "@/utils/accessLogSuspiciousCounts";
+import {
   type AccessLogSegment,
   parseAccessLogSegment,
 } from "@/utils/accessLogSegment";
-import {
-  normalizeAccessLogRow,
-} from "@/utils/accessLogRow";
+import { accessLogRowIsUnviewedSignal } from "@/utils/accessLogSignals";
 import {
   FilterOutlined,
   ReloadOutlined,
@@ -54,7 +58,6 @@ import {
   Input,
   Space,
   Table,
-  Tabs,
 } from "antd";
 import type { ColumnsType, TablePaginationConfig } from "antd/es/table";
 import Link from "next/link";
@@ -127,33 +130,7 @@ function loadFiltersFromStorage(): AccessLogFiltersValues {
     if (!parsed || typeof parsed !== "object") {
       return ACCESS_LOG_EMPTY_FILTERS;
     }
-    const p = parsed as Partial<AccessLogFiltersValues> & {
-      error_kind?: string;
-    };
-    const rawAction = (parsed as Record<string, unknown>).action;
-    let action = parseAccessLogActionFilter(rawAction);
-    if (rawAction === "errors") {
-      action = "";
-    }
-    return {
-      instance_id: typeof p.instance_id === "string" ? p.instance_id : "",
-      id: typeof p.id === "string" ? p.id : "",
-      user: typeof p.user === "string" ? p.user : "",
-      source: typeof p.source === "string" ? p.source : "",
-      destination: typeof p.destination === "string" ? p.destination : "",
-      url: typeof p.url === "string" ? p.url : "",
-      search_only: Boolean(p.search_only),
-      from: typeof p.from === "string" ? p.from : "",
-      to: typeof p.to === "string" ? p.to : "",
-      action,
-      attack_kind: typeof p.attack_kind === "string" ? p.attack_kind : "",
-      policy_anomaly_q:
-        typeof p.policy_anomaly_q === "string" ? p.policy_anomaly_q : "",
-      decision_rule_ref:
-        typeof p.decision_rule_ref === "string" ? p.decision_rule_ref : "",
-      inspect_rule_id:
-        typeof p.inspect_rule_id === "string" ? p.inspect_rule_id : "",
-    };
+    return parseStoredAccessLogFilters(parsed as Record<string, unknown>);
   } catch {
     return ACCESS_LOG_EMPTY_FILTERS;
   }
@@ -196,39 +173,6 @@ function loadSegmentFromStorage(
     }
   }
   return migrateAccessLogSegmentFromStorage(filtersParsed) ?? "traffic";
-}
-
-function accessLogListParams(
-  page: number,
-  pageSize: number,
-  segment: AccessLogSegment,
-  filters: AccessLogFiltersValues,
-) {
-  const attackParams =
-    segment === "attacks"
-      ? {
-          attack_kind: filters.attack_kind || undefined,
-          policy_anomaly_q: filters.policy_anomaly_q || undefined,
-        }
-      : {};
-  return {
-    page,
-    page_size: pageSize,
-    segment,
-    id: filters.id || undefined,
-    user: filters.user || undefined,
-    source: filters.source || undefined,
-    destination: filters.destination || undefined,
-    url: filters.url || undefined,
-    search_only: filters.search_only || undefined,
-    from: filters.from || undefined,
-    to: filters.to || undefined,
-    ...accessLogActionToListParams(parseAccessLogActionFilter(filters.action)),
-    ...attackParams,
-    decision_rule_ref: filters.decision_rule_ref || undefined,
-    inspect_rule_id: filters.inspect_rule_id || undefined,
-    instance_id: filters.instance_id || undefined,
-  };
 }
 
 export default function ManageAccessLogPage() {
@@ -311,6 +255,14 @@ export default function ManageAccessLogPage() {
   const [ruleNames, setRuleNames] = useState<Map<string, string>>(
     () => new Map(),
   );
+  const runtimePoll = useProxyRuntimePollOptional();
+  const statusSignals = accessLogSuspiciousSignalsCount(
+    runtimePoll?.accessLogSuspicious,
+  );
+  const unreadSignalsCount = useMemo(
+    () => accessLogPageUnreadSignalsCount(appliedFilters, statusSignals),
+    [appliedFilters, statusSignals, runtimePoll?.pollTick],
+  );
 
   useEffect(() => {
     void listAllProxyInspectRules()
@@ -329,10 +281,13 @@ export default function ManageAccessLogPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await listProxyAccessLog(
-        accessLogListParams(page, pageSize, segment, appliedFilters),
+      const res = await fetchAccessLogListForUi(
+        page,
+        pageSize,
+        segment,
+        appliedFilters,
       );
-      setData(res.results.map(normalizeAccessLogRow));
+      setData(res.results);
       setTotal(res.count);
     } catch (e) {
       message.error(formatApiError(e, t("accessLog.loadFailed")));
@@ -342,7 +297,6 @@ export default function ManageAccessLogPage() {
   }, [
     appliedFilters,
     formatApiError,
-    message,
     page,
     pageSize,
     searchNonce,
@@ -369,23 +323,9 @@ export default function ManageAccessLogPage() {
     setFiltersOpen(false);
   };
 
-  const filtersActive =
-    appliedFilters.id !== "" ||
-    appliedFilters.user !== "" ||
-    appliedFilters.source !== "" ||
-    appliedFilters.destination !== "" ||
-    appliedFilters.url !== "" ||
-    appliedFilters.search_only ||
-    appliedFilters.from !== "" ||
-    appliedFilters.to !== "" ||
-    appliedFilters.action !== "" ||
-    appliedFilters.attack_kind !== "" ||
-    appliedFilters.policy_anomaly_q !== "" ||
-    appliedFilters.decision_rule_ref !== "" ||
-    appliedFilters.inspect_rule_id !== "";
+  const filtersActive = accessLogFiltersActive(appliedFilters);
 
-  const onSegmentChange = (key: string) => {
-    const next = parseAccessLogSegment(key);
+  const onSegmentChange = (next: AccessLogSegment) => {
     setSegment(next);
     setPage(1);
     try {
@@ -427,10 +367,13 @@ export default function ManageAccessLogPage() {
           );
           setDeleteOpen(false);
           setPage(1);
-          const list = await listProxyAccessLog(
-            accessLogListParams(1, pageSize, segment, appliedFilters),
+          const list = await fetchAccessLogListForUi(
+            1,
+            pageSize,
+            segment,
+            appliedFilters,
           );
-          setData(list.results.map(normalizeAccessLogRow));
+          setData(list.results);
           setTotal(list.count);
         } catch (e) {
           message.error(formatApiError(e, t("accessLog.deleteFailed")));
@@ -441,7 +384,10 @@ export default function ManageAccessLogPage() {
     });
   };
 
-  const saveRetention = async (body: { access_log_retention_days: number }) => {
+  const saveRetention = async (body: {
+    access_log_retention_days: number;
+    access_log_suspicious_retention_days: number;
+  }) => {
     setSettingsSaving(true);
     try {
       await patchHostSettings(body);
@@ -461,7 +407,9 @@ export default function ManageAccessLogPage() {
         title: columnLabels.created_at,
         dataIndex: "created_at",
         width: 190,
-        render: (v: string) => new Date(v).toLocaleString(),
+        render: (_v: string, row: ProxyAccessLogRow) => (
+          <AccessLogCreatedAtCell row={row} />
+        ),
       },
       {
         key: "instance",
@@ -638,6 +586,12 @@ export default function ManageAccessLogPage() {
         onClose={() => setDetailRow(null)}
         ruleNames={ruleNames}
         instanceNames={instanceNames}
+        onRowUpdated={(row) => {
+          setDetailRow(row);
+          setData((prev) =>
+            prev.map((item) => (item.id === row.id ? row : item)),
+          );
+        }}
       />
 
       <AccessLogFiltersModal
@@ -649,14 +603,11 @@ export default function ManageAccessLogPage() {
 
       <div className="panel-table overflow-hidden rounded-xl border border-white/10 bg-white/[0.05]">
         <div className="px-5 pt-3">
-          <Tabs
+          <AccessLogSegmentTabs
             activeKey={segment}
             onChange={onSegmentChange}
-            tabBarStyle={{ marginBottom: 0 }}
-            items={ACCESS_LOG_SEGMENTS.map((key) => ({
-              key,
-              label: t(ACCESS_LOG_SEGMENT_LABEL_KEYS[key]),
-            }))}
+            t={t}
+            unreadSignalsCount={unreadSignalsCount}
           />
         </div>
         <div className="flex flex-row flex-wrap items-center gap-2 border-b border-white/8 px-5 py-4">
@@ -687,6 +638,10 @@ export default function ManageAccessLogPage() {
             <Dropdown dropdownRender={() => columnPicker} trigger={["click"]}>
               <Button icon={<TableOutlined />}>{t("common.columns")}</Button>
             </Dropdown>
+            <AccessLogMarkAllViewedButton
+              unreadCount={unreadSignalsCount}
+              onMarked={() => void load()}
+            />
           </Space>
         </div>
         <Table<ProxyAccessLogRow>
@@ -704,7 +659,11 @@ export default function ManageAccessLogPage() {
             }}
             onChange={onTableChange}
             scroll={{ x: true }}
-          rowClassName={() => "row-hover"}
+          rowClassName={(row) =>
+            accessLogRowIsUnviewedSignal(row)
+              ? "row-hover bg-sky-500/[0.06]"
+              : "row-hover"
+          }
           onRow={(record) => ({
             onClick: () => setDetailRow(record),
             style: { cursor: "pointer" },

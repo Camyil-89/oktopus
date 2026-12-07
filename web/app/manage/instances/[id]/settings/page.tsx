@@ -9,7 +9,6 @@ import type {
   ProxyErrorPagePreviewVariant,
   ProxyForbiddenPageStatus,
   ProxyGatewayPageStatus,
-  ProxySettings,
 } from "@/types/proxy";
 import { UploadOutlined } from "@ant-design/icons";
 import {
@@ -24,14 +23,23 @@ import {
   Select,
   Space,
   Switch,
+  Tabs,
   Typography,
   Upload,
 } from "antd";
 import type { UploadFile } from "antd/es/upload";
+import { StaticUsersAccountsField } from "@/assets/components/proxySettings/StaticUsersAccountsField";
 import { PROXY_INSTANCES_CHANGED_EVENT } from "@/assets/modals/CreateProxyInstanceModal";
+import { hasValidStaticUserLine } from "@/utils/parseStaticUsers";
+import {
+  proxyInstanceFormDirty,
+  snapshotProxyInstanceFormValues,
+  type ProxyInstanceFormValues,
+} from "@/utils/proxyInstanceFormValues";
 import { useRouter } from "next/navigation";
 import { useManageInstanceId } from "@/assets/hooks/useManageInstanceId";
-import { useCallback, useEffect, useState } from "react";
+import { useManageNavigationGuard } from "@/contexts/ManageNavigationGuardContext";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 function keyBitsOptions(t: TranslateFn) {
   return [
@@ -55,20 +63,7 @@ function authBackendOptions(t: TranslateFn) {
   ];
 }
 
-type FormValues = {
-  enabled: boolean;
-  listen: string;
-  connect_mode: string;
-  auth_enabled: boolean;
-  auth_static_users: string;
-  auth_realm: string;
-  auth_backend: string;
-  auth_cache_ttl_minutes: number;
-  ldap_url: string;
-  ldap_base_dn: string;
-  ldap_bind_dn: string;
-  ldap_bind_password?: string;
-};
+type FormValues = ProxyInstanceFormValues;
 
 function formatValidUntil(iso?: string, localeTag = "ru-RU") {
   if (!iso) return null;
@@ -101,7 +96,12 @@ export default function InstanceSettingsPage() {
   const [form] = Form.useForm<FormValues>();
   const authEnabled = Form.useWatch("auth_enabled", form);
   const authBackend = Form.useWatch("auth_backend", form);
+  const watchedFormValues = Form.useWatch([], form);
+  const { registerGuard, confirmLeave } = useManageNavigationGuard();
+  const baselineRef = useRef<ProxyInstanceFormValues | null>(null);
 
+  const [activeTab, setActiveTab] = useState("main");
+  const [formDirty, setFormDirty] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -173,19 +173,13 @@ export default function InstanceSettingsPage() {
 
   const applyToForm = useCallback(
     (s: import("@/types/proxy").ProxyInstance) => {
+      const baseline = snapshotProxyInstanceFormValues(s);
+      baselineRef.current = baseline;
       form.setFieldsValue({
-        enabled: s.enabled,
-        listen: s.listen,
-        connect_mode: s.connect_mode,
-        auth_enabled: s.auth_enabled,
-        auth_static_users: s.auth_static_users,
-        auth_realm: s.auth_realm,
-        auth_backend: s.auth_backend,
-        auth_cache_ttl_minutes: s.auth_cache_ttl_minutes,
-        ldap_url: s.ldap_url,
-        ldap_base_dn: s.ldap_base_dn,
-        ldap_bind_dn: s.ldap_bind_dn,
+        ...baseline,
+        ldap_bind_password: "",
       });
+      setFormDirty(false);
     },
     [form],
   );
@@ -214,21 +208,71 @@ export default function InstanceSettingsPage() {
     void load();
   }, [load]);
 
-  const handleSave = async (values: FormValues) => {
-    setSaving(true);
-    try {
-      const body: Record<string, unknown> = { ...values };
-      if (!values.ldap_bind_password) {
-        delete body.ldap_bind_password;
-      }
-      const updated = await proxyApi.patchProxyInstance(instanceId, body);
-      applyToForm(updated);
-      message.success(t("proxy.savedApplied"));
-    } catch (e) {
-      message.error(formatApiError(e, t("proxy.saveFailed")));
-    } finally {
-      setSaving(false);
+  useEffect(() => {
+    const baseline = baselineRef.current;
+    if (loading || !baseline) {
+      setFormDirty(false);
+      return;
     }
+    const current = form.getFieldsValue(true) as FormValues;
+    setFormDirty(proxyInstanceFormDirty(current, baseline));
+  }, [form, loading, watchedFormValues]);
+
+  const handleSave = useCallback(
+    async (values: FormValues): Promise<boolean> => {
+      setSaving(true);
+      try {
+        const body: Record<string, unknown> = { ...values };
+        if (!values.ldap_bind_password) {
+          delete body.ldap_bind_password;
+        }
+        const updated = await proxyApi.patchProxyInstance(instanceId, body);
+        applyToForm(updated);
+        message.success(t("proxy.savedApplied"));
+        return true;
+      } catch (e) {
+        message.error(formatApiError(e, t("proxy.saveFailed")));
+        return false;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [applyToForm, formatApiError, instanceId, message, t],
+  );
+
+  const discardFormChanges = useCallback(() => {
+    const baseline = baselineRef.current;
+    if (!baseline) {
+      return;
+    }
+    form.setFieldsValue({
+      ...baseline,
+      ldap_bind_password: "",
+    });
+    setFormDirty(false);
+  }, [form]);
+
+  useEffect(() => {
+    if (!formDirty) {
+      registerGuard(null);
+      return;
+    }
+    registerGuard({
+      discard: discardFormChanges,
+      save: async () => {
+        try {
+          const values = await form.validateFields();
+          return await handleSave(values as FormValues);
+        } catch {
+          return false;
+        }
+      },
+    });
+    return () => registerGuard(null);
+  }, [discardFormChanges, form, formDirty, handleSave, registerGuard]);
+
+  const onSettingsTabChange = (key: string) => {
+    confirmLeave(() => setActiveTab(key));
   };
 
   const saveInstanceName = async () => {
@@ -471,276 +515,350 @@ export default function InstanceSettingsPage() {
 
   return (
     <div className="flex w-full flex-col gap-4">
-      <Card title={t("proxy.params")} loading={loading}>
-        <Form
-          form={form}
-          layout="vertical"
-          initialValues={{ auth_cache_ttl_minutes: 5 }}
-          onFinish={(v) => void handleSave(v)}
-          className="flex max-w-3xl flex-col gap-0"
-        >
-          <Typography.Title level={5}>{t("proxy.network")}</Typography.Title>
-          <Form.Item
-            name="enabled"
-            label={t("proxy.server")}
-            valuePropName="checked"
-          >
-            <Switch checkedChildren={t("common.on")} unCheckedChildren={t("common.off")} />
-          </Form.Item>
-          <Form.Item
-            name="listen"
-            label={t("proxy.listenAddress")}
-            rules={[{ required: true, message: t("proxy.listenRequired") }]}
-          >
-            <Input placeholder="127.0.0.1:8080" />
-          </Form.Item>
-          <Form.Item name="connect_mode" label={t("proxy.connectMode")}>
-            <Select
-              placeholder={t("proxy.tunnel")}
-              options={[...connectModeOptions(t)]}
-            />
-          </Form.Item>
-
-          <Divider />
-
-          <Typography.Title level={5}>{t("proxy.auth")}</Typography.Title>
-          <Form.Item
-            name="auth_enabled"
-            label={t("proxy.requireAuth")}
-            valuePropName="checked"
-          >
-            <Switch checkedChildren={t("common.yes")} unCheckedChildren={t("common.no")} />
-          </Form.Item>
-
-          {authEnabled ? (
-            <>
-              <Form.Item name="auth_backend" label={t("proxy.authBackend")}>
-                <Select
-                  placeholder="LDAP"
-                  options={[...authBackendOptions(t)]}
-                />
-              </Form.Item>
-              <Form.Item name="auth_realm" label={t("proxy.authRealm")}>
-                <Input placeholder="oktopus" />
-              </Form.Item>
-              <Form.Item
-                name="auth_cache_ttl_minutes"
-                label={t("proxy.authCacheMin")}
-              >
-                <InputNumber
-                  className="w-full"
-                  min={0}
-                  placeholder="5"
-                />
-              </Form.Item>
-
-              {authBackend === "static" ? (
-                <Form.Item
-                  name="auth_static_users"
-                  label={t("proxy.accounts")}
-                  rules={[
-                    {
-                      required: true,
-                      message: t("proxy.accountsRequired"),
-                    },
-                  ]}
-                >
-                  <Input.TextArea
-                    rows={5}
-                    placeholder={"user:password\nuser2:password2"}
-                  />
-                </Form.Item>
-              ) : null}
-
-              {authBackend === "ldap" ? (
-                <>
-                  <Divider />
-                  <Typography.Title level={5}>{t("proxy.ldapConnection")}</Typography.Title>
-                  <Form.Item name="ldap_url" label={t("proxy.ldapServer")}>
-                    <Input placeholder="ldap://127.0.0.1:1389" />
-                  </Form.Item>
-
-                  <Typography.Title level={5}>
-                    {t("proxy.ldapServiceAccount")}
-                  </Typography.Title>
-                  <Form.Item name="ldap_bind_dn" label={t("proxy.ldapBindDn")}>
-                    <Input placeholder="cn=admin,dc=oktopus,dc=dev" />
-                  </Form.Item>
-                  <Form.Item name="ldap_bind_password" label={t("common.password")}>
-                    <Input.Password placeholder={t("proxy.ldapPasswordPlaceholder")} />
-                  </Form.Item>
-                  <Form.Item name="ldap_base_dn" label={t("proxy.ldapBaseDn")}>
-                    <Input placeholder="dc=oktopus,dc=dev" />
-                  </Form.Item>
-                </>
-              ) : null}
-            </>
-          ) : null}
-
-          <Divider />
-          <Button type="primary" htmlType="submit" loading={saving}>
-            {t("common.save")}
-          </Button>
-        </Form>
-      </Card>
-
-      <Card title={t("proxy.page403")}>
-        <div className="flex max-w-3xl flex-col gap-4">
-          <Typography.Text>
-            {forbiddenStatus?.using_custom
-              ? t("proxy.customHtml")
-              : t("proxy.defaultHtml")}
-          </Typography.Text>
-          <Space wrap>
-            <Button onClick={() => setForbiddenUploadOpen(true)}>
-              {t("proxy.uploadHtml")}
-            </Button>
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{ auth_cache_ttl_minutes: 5 }}
+        onFinish={(v) => void handleSave(v)}
+      >
+        <Tabs
+          activeKey={activeTab}
+          onChange={onSettingsTabChange}
+          tabBarExtraContent={
             <Button
-              disabled={!forbiddenStatus?.using_custom}
-              onClick={confirmClearForbidden}
+              type="primary"
+              loading={saving}
+              disabled={loading || !formDirty}
+              onClick={() => form.submit()}
             >
-              {t("common.default")}
+              {t("common.save")}
             </Button>
-            <Button
-              onClick={() => void openErrorPagePreview("forbidden", "default")}
-            >
-              {t("proxy.previewTemplate")}
-            </Button>
-            <Button
-              disabled={!forbiddenStatus?.using_custom}
-              onClick={() => void openErrorPagePreview("forbidden", "custom")}
-            >
-              {t("proxy.previewUploaded")}
-            </Button>
-          </Space>
-        </div>
-      </Card>
+          }
+          items={[
+            {
+              key: "main",
+              label: t("instance.settingsTabMain"),
+              children: (
+                <div className="flex w-full flex-col gap-4 pt-2">
+                  <Card title={t("proxy.network")} loading={loading}>
+                    <div className="flex max-w-3xl flex-col gap-0">
+                      <Form.Item
+                        name="enabled"
+                        label={t("proxy.server")}
+                        valuePropName="checked"
+                      >
+                        <Switch
+                          checkedChildren={t("common.on")}
+                          unCheckedChildren={t("common.off")}
+                        />
+                      </Form.Item>
+                      <Form.Item
+                        name="listen"
+                        label={t("proxy.listenAddress")}
+                        rules={[
+                          { required: true, message: t("proxy.listenRequired") },
+                        ]}
+                      >
+                        <Input placeholder="127.0.0.1:8080" />
+                      </Form.Item>
+                      <Form.Item name="connect_mode" label={t("proxy.connectMode")}>
+                        <Select
+                          placeholder={t("proxy.tunnel")}
+                          options={[...connectModeOptions(t)]}
+                        />
+                      </Form.Item>
+                    </div>
+                  </Card>
 
-      <Card title={t("proxy.page502")}>
-        <div className="flex max-w-3xl flex-col gap-4">
-          <Typography.Text>
-            {gatewayStatus?.using_custom
-              ? t("proxy.customHtml")
-              : t("proxy.defaultHtml")}
-          </Typography.Text>
-          <Space wrap>
-            <Button onClick={() => setGatewayUploadOpen(true)}>
-              {t("proxy.uploadHtml")}
-            </Button>
-            <Button
-              disabled={!gatewayStatus?.using_custom}
-              onClick={confirmClearGateway}
-            >
-              {t("common.default")}
-            </Button>
-            <Button
-              onClick={() => void openErrorPagePreview("gateway", "default")}
-            >
-              {t("proxy.previewTemplate")}
-            </Button>
-            <Button
-              disabled={!gatewayStatus?.using_custom}
-              onClick={() => void openErrorPagePreview("gateway", "custom")}
-            >
-              {t("proxy.previewUploaded")}
-            </Button>
-          </Space>
-        </div>
-      </Card>
+                  <Card title={t("instance.cardTitle")} loading={loading}>
+                    <div className="flex max-w-3xl flex-col gap-4">
+                      <div className="flex flex-col gap-2">
+                        <Typography.Text className="text-[13px]">
+                          {t("instance.nameLabel")}
+                        </Typography.Text>
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                          <Input
+                            value={nameDraft}
+                            onChange={(e) => setNameDraft(e.target.value)}
+                            onPressEnter={() => void saveInstanceName()}
+                            placeholder={t("instance.nameLabel")}
+                            disabled={loading}
+                            className="sm:max-w-md"
+                          />
+                          <Button
+                            type="primary"
+                            loading={renaming}
+                            disabled={
+                              loading ||
+                              !nameDraft.trim() ||
+                              nameDraft.trim() === instanceName
+                            }
+                            onClick={() => void saveInstanceName()}
+                          >
+                            {t("instance.saveName")}
+                          </Button>
+                        </div>
+                      </div>
+                      <Divider className="!my-0" />
+                      <div className="flex flex-col gap-3">
+                        <Typography.Text className="text-[13px] font-medium">
+                          {t("instance.deleteTitle")}
+                        </Typography.Text>
+                        <Typography.Text type="secondary">
+                          {t("instance.deleteConfirmBody")}
+                        </Typography.Text>
+                        <Button danger loading={deleting} onClick={confirmDeleteInstance}>
+                          {t("instance.deleteButton")}
+                        </Button>
+                      </div>
+                    </div>
+                  </Card>
 
-      <Card title={t("instance.configExport")} loading={loading}>
-        <div className="flex max-w-3xl flex-col gap-4">
-          <Space wrap>
-            <Button loading={exportingConfig} onClick={() => void handleExportConfig()}>
-              {t("instance.configExportButton")}
-            </Button>
-            <Button onClick={confirmImportConfig}>{t("instance.configImportButton")}</Button>
-          </Space>
-        </div>
-      </Card>
+                  <Card title={t("instance.configExport")} loading={loading}>
+                    <div className="flex max-w-3xl flex-col gap-4">
+                      <Space wrap>
+                        <Button
+                          loading={exportingConfig}
+                          onClick={() => void handleExportConfig()}
+                        >
+                          {t("instance.configExportButton")}
+                        </Button>
+                        <Button onClick={confirmImportConfig}>
+                          {t("instance.configImportButton")}
+                        </Button>
+                      </Space>
+                    </div>
+                  </Card>
 
-      <Card title={t("instance.cardTitle")} loading={loading}>
-        <div className="flex max-w-3xl flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <Typography.Text className="text-[13px]">
-              {t("instance.nameLabel")}
-            </Typography.Text>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-              <Input
-                value={nameDraft}
-                onChange={(e) => setNameDraft(e.target.value)}
-                onPressEnter={() => void saveInstanceName()}
-                placeholder={t("instance.nameLabel")}
-                disabled={loading}
-                className="sm:max-w-md"
-              />
-              <Button
-                type="primary"
-                loading={renaming}
-                disabled={
-                  loading ||
-                  !nameDraft.trim() ||
-                  nameDraft.trim() === instanceName
-                }
-                onClick={() => void saveInstanceName()}
-              >
-                {t("instance.saveName")}
-              </Button>
-            </div>
-          </div>
-          <Divider className="!my-0" />
-          <div className="flex flex-col gap-3">
-            <Typography.Text className="text-[13px] font-medium">
-              {t("instance.deleteTitle")}
-            </Typography.Text>
-            <Typography.Text type="secondary">
-              {t("instance.deleteConfirmBody")}
-            </Typography.Text>
-            <Button danger loading={deleting} onClick={confirmDeleteInstance}>
-              {t("instance.deleteButton")}
-            </Button>
-          </div>
-        </div>
-      </Card>
+                  <Card title={t("proxy.mitmCa")}>
+                    <div className="flex max-w-3xl flex-col gap-4">
+                      <Typography.Text>
+                        {caStatusText(caStatus, t, localeTag)}
+                      </Typography.Text>
+                      <Space wrap>
+                        <Button
+                          disabled={!caStatus?.cert_installed}
+                          onClick={() =>
+                            void proxyApi
+                              .downloadProxyCACert(instanceId)
+                              .catch(
+                                handleDownloadError(
+                                  message,
+                                  formatApiError,
+                                  t("proxy.downloadFailed"),
+                                ),
+                              )
+                          }
+                        >
+                          {t("proxy.downloadCert")}
+                        </Button>
+                        <Button
+                          disabled={!caStatus?.key_installed}
+                          onClick={() =>
+                            void proxyApi
+                              .downloadProxyCAKey(instanceId)
+                              .catch(
+                                handleDownloadError(
+                                  message,
+                                  formatApiError,
+                                  t("proxy.downloadFailed"),
+                                ),
+                              )
+                          }
+                        >
+                          {t("proxy.downloadKey")}
+                        </Button>
+                        <Select
+                          className="min-w-[140px]"
+                          value={genKeyBits}
+                          onChange={setGenKeyBits}
+                          options={keyBitsOptions(t)}
+                        />
+                        <Button danger loading={generating} onClick={confirmGenerate}>
+                          {t("proxy.generateNew")}
+                        </Button>
+                        <Button onClick={() => setUploadOpen(true)}>
+                          {t("proxy.uploadCert")}
+                        </Button>
+                      </Space>
+                    </div>
+                  </Card>
+                </div>
+              ),
+            },
+            {
+              key: "auth",
+              label: t("instance.settingsTabAuth"),
+              forceRender: true,
+              children: (
+                <div className="flex w-full flex-col gap-4 pt-2">
+                  <Card title={t("proxy.auth")} loading={loading}>
+                    <div className="flex max-w-3xl flex-col gap-0">
+                      <Form.Item
+                        name="auth_enabled"
+                        label={t("proxy.requireAuth")}
+                        valuePropName="checked"
+                      >
+                        <Switch
+                          checkedChildren={t("common.yes")}
+                          unCheckedChildren={t("common.no")}
+                        />
+                      </Form.Item>
 
-      <Card title={t("proxy.mitmCa")}>
-        <div className="flex max-w-3xl flex-col gap-4">
-          <Typography.Text>{caStatusText(caStatus, t, localeTag)}</Typography.Text>
+                      {authEnabled ? (
+                        <>
+                          <Form.Item name="auth_backend" label={t("proxy.authBackend")}>
+                            <Select
+                              placeholder="LDAP"
+                              options={[...authBackendOptions(t)]}
+                            />
+                          </Form.Item>
+                          <Form.Item name="auth_realm" label={t("proxy.authRealm")}>
+                            <Input placeholder="oktopus" />
+                          </Form.Item>
+                          <Form.Item
+                            name="auth_cache_ttl_minutes"
+                            label={t("proxy.authCacheMin")}
+                          >
+                            <InputNumber className="w-full" min={0} placeholder="5" />
+                          </Form.Item>
 
-          <Space wrap>
-            <Button
-              disabled={!caStatus?.cert_installed}
-              onClick={() =>
-                void proxyApi
-                  .downloadProxyCACert(instanceId)
-                  .catch(handleDownloadError(message, formatApiError, t("proxy.downloadFailed")))
-              }
-            >
-              {t("proxy.downloadCert")}
-            </Button>
-            <Button
-              disabled={!caStatus?.key_installed}
-              onClick={() =>
-                void proxyApi
-                  .downloadProxyCAKey(instanceId)
-                  .catch(handleDownloadError(message, formatApiError, t("proxy.downloadFailed")))
-              }
-            >
-              {t("proxy.downloadKey")}
-            </Button>
-            <Select
-              className="min-w-[140px]"
-              value={genKeyBits}
-              onChange={setGenKeyBits}
-              options={keyBitsOptions(t)}
-            />
-            <Button danger loading={generating} onClick={confirmGenerate}>
-              {t("proxy.generateNew")}
-            </Button>
-            <Button onClick={() => setUploadOpen(true)}>{t("proxy.uploadCert")}</Button>
-          </Space>
-        </div>
-      </Card>
+                          {authBackend === "static" ? (
+                            <Form.Item
+                              name="auth_static_users"
+                              label={t("proxy.accounts")}
+                              rules={[
+                                {
+                                  validator: async (_, value?: string) => {
+                                    if (hasValidStaticUserLine(value ?? "")) {
+                                      return;
+                                    }
+                                    throw new Error(t("proxy.accountsRequired"));
+                                  },
+                                },
+                              ]}
+                            >
+                              <StaticUsersAccountsField />
+                            </Form.Item>
+                          ) : null}
+
+                          {authBackend === "ldap" ? (
+                            <>
+                              <Divider />
+                              <Typography.Title level={5}>
+                                {t("proxy.ldapConnection")}
+                              </Typography.Title>
+                              <Form.Item name="ldap_url" label={t("proxy.ldapServer")}>
+                                <Input placeholder="ldap://127.0.0.1:1389" />
+                              </Form.Item>
+                              <Typography.Title level={5}>
+                                {t("proxy.ldapServiceAccount")}
+                              </Typography.Title>
+                              <Form.Item name="ldap_bind_dn" label={t("proxy.ldapBindDn")}>
+                                <Input placeholder="cn=admin,dc=oktopus,dc=dev" />
+                              </Form.Item>
+                              <Form.Item
+                                name="ldap_bind_password"
+                                label={t("common.password")}
+                              >
+                                <Input.Password
+                                  placeholder={t("proxy.ldapPasswordPlaceholder")}
+                                />
+                              </Form.Item>
+                              <Form.Item name="ldap_base_dn" label={t("proxy.ldapBaseDn")}>
+                                <Input placeholder="dc=oktopus,dc=dev" />
+                              </Form.Item>
+                            </>
+                          ) : null}
+                        </>
+                      ) : null}
+                    </div>
+                  </Card>
+                </div>
+              ),
+            },
+            {
+              key: "pages",
+              label: t("instance.settingsTabPages"),
+              children: (
+                <div className="flex w-full flex-col gap-4 pt-2">
+                  <Card title={t("proxy.page403")}>
+                    <div className="flex max-w-3xl flex-col gap-4">
+                      <Typography.Text>
+                        {forbiddenStatus?.using_custom
+                          ? t("proxy.customHtml")
+                          : t("proxy.defaultHtml")}
+                      </Typography.Text>
+                      <Space wrap>
+                        <Button onClick={() => setForbiddenUploadOpen(true)}>
+                          {t("proxy.uploadHtml")}
+                        </Button>
+                        <Button
+                          disabled={!forbiddenStatus?.using_custom}
+                          onClick={confirmClearForbidden}
+                        >
+                          {t("common.default")}
+                        </Button>
+                        <Button
+                          onClick={() =>
+                            void openErrorPagePreview("forbidden", "default")
+                          }
+                        >
+                          {t("proxy.previewTemplate")}
+                        </Button>
+                        <Button
+                          disabled={!forbiddenStatus?.using_custom}
+                          onClick={() =>
+                            void openErrorPagePreview("forbidden", "custom")
+                          }
+                        >
+                          {t("proxy.previewUploaded")}
+                        </Button>
+                      </Space>
+                    </div>
+                  </Card>
+
+                  <Card title={t("proxy.page502")}>
+                    <div className="flex max-w-3xl flex-col gap-4">
+                      <Typography.Text>
+                        {gatewayStatus?.using_custom
+                          ? t("proxy.customHtml")
+                          : t("proxy.defaultHtml")}
+                      </Typography.Text>
+                      <Space wrap>
+                        <Button onClick={() => setGatewayUploadOpen(true)}>
+                          {t("proxy.uploadHtml")}
+                        </Button>
+                        <Button
+                          disabled={!gatewayStatus?.using_custom}
+                          onClick={confirmClearGateway}
+                        >
+                          {t("common.default")}
+                        </Button>
+                        <Button
+                          onClick={() =>
+                            void openErrorPagePreview("gateway", "default")
+                          }
+                        >
+                          {t("proxy.previewTemplate")}
+                        </Button>
+                        <Button
+                          disabled={!gatewayStatus?.using_custom}
+                          onClick={() =>
+                            void openErrorPagePreview("gateway", "custom")
+                          }
+                        >
+                          {t("proxy.previewUploaded")}
+                        </Button>
+                      </Space>
+                    </div>
+                  </Card>
+                </div>
+              ),
+            },
+          ]}
+        />
+      </Form>
 
       <Modal
         title={t("instance.configImport")}

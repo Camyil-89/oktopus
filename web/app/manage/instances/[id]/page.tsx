@@ -4,6 +4,8 @@ import * as proxyApi from "@/api/proxy";
 import { InstanceRuntimeDashboardLayout } from "@/assets/components/dashboard/InstanceRuntimeDashboardLayout";
 import type { ProxyInstance, ProxyInstanceRuntimeStatus } from "@/types/proxy";
 import { useApiErrorMessage, useTranslation } from "@/contexts/LocaleContext";
+import { useProxyRuntimePoll } from "@/contexts/ProxyRuntimePollContext";
+import { PROXY_INSTANCES_CHANGED_EVENT } from "@/assets/modals/CreateProxyInstanceModal";
 import { Alert } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useManageInstanceId } from "@/assets/hooks/useManageInstanceId";
@@ -55,38 +57,41 @@ export default function InstanceDashboardPage() {
   const instanceId = useManageInstanceId();
   const { t } = useTranslation();
   const formatApiError = useApiErrorMessage();
+  const { runtimeById, statusError } = useProxyRuntimePoll();
   const [meta, setMeta] = useState<ProxyInstance | null>(null);
-  const [row, setRow] = useState<ProxyInstanceRuntimeStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [metaError, setMetaError] = useState<string | null>(null);
   const [initialLoadDone, setInitialLoadDone] = useState(false);
 
-  const load = useCallback(async () => {
+  const row = instanceId ? (runtimeById[instanceId] ?? null) : null;
+  const error =
+    metaError ??
+    (statusError
+      ? formatApiError(statusError, t("dashboard.loadFailed"))
+      : null);
+
+  const loadMeta = useCallback(async () => {
     if (!instanceId) {
       return;
     }
     try {
-      const [st, instances] = await Promise.all([
-        proxyApi.getProxyRuntimeStatus(),
-        proxyApi.listProxyInstances().catch(() => [] as ProxyInstance[]),
-      ]);
-      const runtimeRows = st.instances ?? [];
-      const dbRows = instances ?? [];
-      const found = runtimeRows.find((i) => i.id === instanceId) ?? null;
-      setRow(found);
-      setMeta(dbRows.find((i) => i.id === instanceId) ?? null);
-      setError(null);
+      const instances = await proxyApi.listProxyInstances();
+      setMeta(instances.find((i) => i.id === instanceId) ?? null);
+      setMetaError(null);
     } catch (e) {
-      setError(formatApiError(e, t("dashboard.loadFailed")));
+      setMetaError(formatApiError(e, t("dashboard.loadFailed")));
     } finally {
       setInitialLoadDone(true);
     }
   }, [formatApiError, instanceId, t]);
 
   useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(), 3000);
-    return () => clearInterval(timer);
-  }, [load]);
+    void loadMeta();
+    const onCatalogChange = () => void loadMeta();
+    window.addEventListener(PROXY_INSTANCES_CHANGED_EVENT, onCatalogChange);
+    return () => {
+      window.removeEventListener(PROXY_INSTANCES_CHANGED_EVENT, onCatalogChange);
+    };
+  }, [loadMeta]);
 
   const overviewInst = useMemo(
     () => row ?? emptyRuntimeStub(instanceId, meta?.listen ?? ""),

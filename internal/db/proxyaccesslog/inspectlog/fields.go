@@ -13,6 +13,13 @@ var WellKnownKeys = []string{
 	"upload_content_length",
 	"upload_filenames",
 	"upload_header_has_filename",
+	"upload_header_filename",
+	"upload_suspect_kind",
+	"upload_suspect_detail",
+	"upload_suspect_filename",
+	"upload_suspect_extension",
+	"upload_confidence",
+	"upload_block_reason",
 }
 
 var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)

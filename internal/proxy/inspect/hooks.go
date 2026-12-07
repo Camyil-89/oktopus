@@ -2,6 +2,7 @@ package inspect
 
 import (
 	"context"
+	"io"
 	stdhttp "net/http"
 	"time"
 
@@ -63,12 +64,14 @@ func HTTPMiddleware(runner *Runner, rec accesslog.Recorder, enabled bool) hooks.
 		metrics.ObserveInspectWithPolicy(hookCtx, inspectSpend, parts, aclDec.Spend+inspectSpend)
 
 		out := accesslog.InspectHTTPOutcome{
-			Spend:    inspectSpend,
-			Matched:  res.Matched,
-			Deny:     res.Deny,
-			RuleID:   res.RuleID,
-			Err:      err,
-			RuleLogs: res.RuleLogs,
+			Spend:          inspectSpend,
+			Matched:        res.Matched,
+			Deny:           res.Deny,
+			RuleID:         res.RuleID,
+			RuleName:       res.RuleName,
+			MarkSuspicious: res.MarkSuspicious,
+			Err:            err,
+			RuleLogs:       res.RuleLogs,
 		}
 		record(out)
 
@@ -82,4 +85,81 @@ func HTTPMiddleware(runner *Runner, rec accesslog.Recorder, enabled bool) hooks.
 		}
 		return hooks.AllowDecision()
 	}
+}
+
+// HTTPResponseMiddleware — Lua-инспекция ответа origin после ACL allow на запросе.
+func HTTPResponseMiddleware(runner *Runner, rec accesslog.Recorder, enabled bool) hooks.HTTPResponseMiddleware {
+	if !enabled {
+		return nil
+	}
+	return func(ctx context.Context, req *stdhttp.Request, res *stdhttp.Response) hooks.Decision {
+		if req == nil || res == nil || !observe.ACLAllowPassed(req.Context()) {
+			return hooks.AllowDecision()
+		}
+		if res.StatusCode == stdhttp.StatusSwitchingProtocols {
+			return hooks.AllowDecision()
+		}
+		aclDec, _ := observe.ACLDecisionFrom(req.Context())
+
+		if runner == nil || runner.Empty() {
+			return hooks.AllowDecision()
+		}
+
+		start := time.Now()
+		hookCtx := ctx
+		if c := req.Context(); c != nil {
+			hookCtx = c
+		}
+		reqCtx := RequestContextFromHTTP(hookCtx, req)
+		respCtx := ResponseContextFromHTTP(reqCtx, res)
+		prepareEnd := time.Now()
+		AttachResponseBodyMeta(&respCtx, res)
+		bodyEnd := time.Now()
+		match, err := runner.EvalResponse(respCtx)
+		evalEnd := time.Now()
+
+		inspectSpend := evalEnd.Sub(start)
+		parts := metrics.InspectParts{
+			Prepare: prepareEnd.Sub(start),
+			Body:    bodyEnd.Sub(prepareEnd),
+			Eval:    evalEnd.Sub(bodyEnd),
+		}
+		metrics.ObserveInspectWithPolicy(hookCtx, inspectSpend, parts, aclDec.Spend+inspectSpend)
+
+		out := accesslog.InspectHTTPOutcome{
+			Spend:          inspectSpend,
+			Matched:        match.Matched,
+			Deny:           match.Deny,
+			RuleID:         match.RuleID,
+			RuleName:       match.RuleName,
+			MarkSuspicious: match.MarkSuspicious,
+			Err:            err,
+			RuleLogs:       match.RuleLogs,
+		}
+		shouldLog := err != nil || (match.Matched && match.Deny) || (match.Matched && match.MarkSuspicious)
+		if shouldLog && rec != nil {
+			rec.Record(accesslog.FinalHTTPEntryAfterInspect(hookCtx, req, aclDec.RuleRef, aclDec.Spend, out))
+		}
+
+		if err != nil {
+			drainResponseBody(res)
+			metrics.ObserveInspectDeny(hookCtx)
+			return hooks.DenyDecision()
+		}
+		if match.Matched && match.Deny {
+			drainResponseBody(res)
+			metrics.ObserveInspectDeny(hookCtx)
+			return hooks.DenyDecision()
+		}
+		return hooks.AllowDecision()
+	}
+}
+
+func drainResponseBody(res *stdhttp.Response) {
+	if res == nil || res.Body == nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, res.Body)
+	_ = res.Body.Close()
+	res.Body = stdhttp.NoBody
 }

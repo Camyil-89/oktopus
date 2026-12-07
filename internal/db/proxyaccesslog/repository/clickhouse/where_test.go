@@ -15,15 +15,18 @@ func TestListWhereSegmentTrafficExcludesAttackAndError(t *testing.T) {
 	if !strings.Contains(where, "NOT") {
 		t.Fatalf("where: %s", where)
 	}
-	if !strings.Contains(where, "policy_anomaly") {
-		t.Fatalf("expected attack subquery: %s", where)
+	if !strings.Contains(where, "policy_anomaly_attack = 0") {
+		t.Fatalf("expected attack column filter: %s", where)
+	}
+	if strings.Contains(where, "proxy_access_log_inspect_kv") {
+		t.Fatalf("traffic must not scan inspect_kv: %s", where)
 	}
 }
 
 func TestListWhereSegmentAttacksWithKind(t *testing.T) {
 	where, args := clickhouse.ListWhereForTest(repository.ListFilter{
-		Segment:    repository.SegmentAttacks,
-		AttackKind: observe.PolicyAnomalyHostSNIMismatch,
+		Segment:     repository.SegmentAttacks,
+		AttackKinds: []string{observe.PolicyAnomalyHostSNIMismatch},
 	})
 	if !strings.Contains(where, "positionCaseInsensitive") {
 		t.Fatalf("where: %s", where)

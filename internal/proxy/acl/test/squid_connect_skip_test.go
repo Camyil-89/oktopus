@@ -20,7 +20,7 @@ http_access allow all
 	if eng.Decide(auth.Identity{}, f) {
 		t.Fatal("expected deny on full HTTP decision for port 666")
 	}
-	h := eng.Hooks(nil)
+	h := eng.Hooks(nil, true)
 	ctx := observe.WithConnectPortOnlyACL(context.Background())
 	dec := h.OnConnect(ctx, "ok.test:666")
 	if dec.Allow {
@@ -35,7 +35,7 @@ acl all all
 http_access deny badport
 http_access allow all
 `)
-	h := eng.Hooks(nil)
+	h := eng.Hooks(nil, true)
 	ctx := observe.WithDeferPortACLAtConnect(context.Background())
 	dec := h.OnConnect(ctx, "ok.test:666")
 	if !dec.Allow {
@@ -50,7 +50,7 @@ acl all all
 http_access deny blocked
 http_access allow all
 `)
-	h := eng.Hooks(nil)
+	h := eng.Hooks(nil, true)
 	ctx := observe.WithConnectPortOnlyACL(context.Background())
 	dec := h.OnConnect(ctx, "evil.test:443")
 	if !dec.Allow {

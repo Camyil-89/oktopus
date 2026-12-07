@@ -36,6 +36,16 @@ func buildExtraJSON(e accesslog.Entry) []byte {
 	if len(e.PolicyAnomaly) > 0 {
 		m["policy_anomaly"] = e.PolicyAnomaly
 	}
+	if e.InspectSuspicious {
+		payload := map[string]any{"detect": true}
+		if id := strings.TrimSpace(e.InspectSuspiciousRuleID); id != "" {
+			payload["rule_id"] = id
+		}
+		if name := strings.TrimSpace(e.InspectSuspiciousRuleName); name != "" {
+			payload["rule_name"] = name
+		}
+		m["inspect_suspicious"] = payload
+	}
 	for ruleID, payload := range e.InspectRuleLogs {
 		if ruleID == "" || payload == nil {
 			continue

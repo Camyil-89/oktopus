@@ -38,6 +38,7 @@ func printUsage() {
 Примеры:
   go run ./cmd serve
   go run ./cmd load -url=https://example.com/ -workers=10 -duration=10s
+  go run ./cmd load -url=http://127.0.0.1:53002/load -proxy="127.0.0.1:8080" -workers=32
 
 `)
 }

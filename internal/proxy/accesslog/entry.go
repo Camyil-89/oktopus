@@ -57,9 +57,13 @@ type Entry struct {
 	InspectRuleRef     string
 	DeniedBy           string // DeniedByACL | DeniedByInspect | ""
 	InspectError       string
-	GatewayErrorType   string // тип upstream-ошибки (extra gateway_error.type)
-	InspectRuleLogs    map[string]map[string]any // id правила → payload ctx:log
-	PolicyAnomaly observe.PolicyAnomalyPayload // extra policy_anomaly (kind → {detect, …})
+	GatewayErrorType   string                       // тип upstream-ошибки (extra gateway_error.type)
+	InspectRuleLogs    map[string]map[string]any    // id правила → payload ctx:log
+	PolicyAnomaly      observe.PolicyAnomalyPayload // extra policy_anomaly (kind → {detect, …})
+	// InspectSuspicious — правило инспекции с mark_suspicious совпало (вкладка «Подозрительное»).
+	InspectSuspicious         bool
+	InspectSuspiciousRuleID   string
+	InspectSuspiciousRuleName string
 }
 
 // Recorder принимает записи; реализация не должна блокировать hot path надолго.
@@ -187,6 +191,24 @@ func attachPolicyAnomaliesConnect(e *Entry, ctx context.Context, connectHostPort
 	e.PolicyAnomaly = observe.EvaluatePolicyAnomaly(in)
 }
 
+// httpEntryNeedsPolicyAnomaly — plain HTTP allow без CONNECT/MITM не даёт сигналов детекторам.
+func httpEntryNeedsPolicyAnomaly(ctx context.Context, req *stdhttp.Request) bool {
+	reqCtx := req.Context()
+	if observe.CONNECTDestHostPortFromContext(reqCtx) != "" {
+		return true
+	}
+	if observe.MITMClientHelloSNIFromContext(reqCtx) != "" {
+		return true
+	}
+	if trace, ok := observe.PolicyEvalTraceFromContext(ctx); ok && traceHasData(trace) {
+		return true
+	}
+	if trace, ok := observe.PolicyEvalTraceFromContext(reqCtx); ok && traceHasData(trace) {
+		return true
+	}
+	return false
+}
+
 func traceHasData(t observe.PolicyEvalTrace) bool {
 	return strings.TrimSpace(t.PolicyHost) != "" || len(t.DstResolved) > 0 || t.DstPort != 0
 }
@@ -212,12 +234,14 @@ func FinalHTTPEntryAfterACL(ctx context.Context, req *stdhttp.Request, aclRuleRe
 
 // InspectHTTPOutcome — итог Lua-инспекции для журнала.
 type InspectHTTPOutcome struct {
-	Spend    time.Duration
-	Matched  bool
-	Deny     bool
-	RuleID   string
-	Err      error
-	RuleLogs map[string]map[string]any
+	Spend          time.Duration
+	Matched        bool
+	Deny           bool
+	RuleID         string
+	RuleName       string
+	MarkSuspicious bool
+	Err            error
+	RuleLogs       map[string]map[string]any
 }
 
 // FinalHTTPEntryAfterInspect — одна запись: ACL allow + итог инспекции (без дубля с ACL).
@@ -239,6 +263,7 @@ func FinalHTTPEntryAfterInspect(ctx context.Context, req *stdhttp.Request, aclRu
 		e.RuleRef = out.RuleID
 		e.InspectRuleRef = out.RuleID
 		e.InspectRuleLogs = out.RuleLogs
+		attachInspectSuspicious(&e, out)
 		return e
 	}
 	e.Action = ActionAllow
@@ -247,7 +272,17 @@ func FinalHTTPEntryAfterInspect(ctx context.Context, req *stdhttp.Request, aclRu
 		e.InspectRuleRef = out.RuleID
 	}
 	e.InspectRuleLogs = out.RuleLogs
+	attachInspectSuspicious(&e, out)
 	return e
+}
+
+func attachInspectSuspicious(e *Entry, out InspectHTTPOutcome) {
+	if e == nil || !out.Matched || !out.MarkSuspicious {
+		return
+	}
+	e.InspectSuspicious = true
+	e.InspectSuspiciousRuleID = out.RuleID
+	e.InspectSuspiciousRuleName = out.RuleName
 }
 
 // ConnectEntry — CONNECT / TLS-туннель (полный URL условный: https://host/).

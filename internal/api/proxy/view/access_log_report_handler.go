@@ -55,9 +55,10 @@ func (h *AccessLogHandler) RunReport(w http.ResponseWriter, r *http.Request) {
 				GroupBy:       w.Query.GroupBy,
 				GroupByCols:   w.Query.GroupByCols,
 				SearchColumns: w.Query.SearchColumns,
-				Limit:         w.Query.Limit,
-				Order:         w.Query.Order,
-				FieldNonempty: w.Query.FieldNonempty,
+				Limit:                  w.Query.Limit,
+				Order:                  w.Query.Order,
+				SourceAddressAggregate: w.Query.SourceAddressAggregate,
+				FieldNonempty:          w.Query.FieldNonempty,
 			},
 		})
 	}
@@ -124,9 +125,10 @@ func (h *AccessLogHandler) RunReportTable(w http.ResponseWriter, r *http.Request
 			GroupBy:       body.Widget.Query.GroupBy,
 			GroupByCols:   body.Widget.Query.GroupByCols,
 			SearchColumns: body.Widget.Query.SearchColumns,
-			Limit:         body.Widget.Query.Limit,
-			Order:         body.Widget.Query.Order,
-			FieldNonempty: body.Widget.Query.FieldNonempty,
+			Limit:                  body.Widget.Query.Limit,
+			Order:                  body.Widget.Query.Order,
+			SourceAddressAggregate: body.Widget.Query.SourceAddressAggregate,
+			FieldNonempty:          body.Widget.Query.FieldNonempty,
 		},
 	}
 
@@ -193,9 +195,10 @@ type reportWidgetQueryBody struct {
 	GroupBy       string   `json:"group_by"`
 	GroupByCols   []string `json:"group_by_cols"`
 	SearchColumns []string `json:"search_columns"`
-	Limit         int      `json:"limit"`
-	Order         string   `json:"order"`
-	FieldNonempty []string `json:"field_nonempty"`
+	Limit                    int      `json:"limit"`
+	Order                    string   `json:"order"`
+	SourceAddressAggregate   string   `json:"source_address_aggregate"`
+	FieldNonempty            []string `json:"field_nonempty"`
 }
 
 type reportTableRequest struct {

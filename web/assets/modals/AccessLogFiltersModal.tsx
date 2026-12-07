@@ -1,22 +1,20 @@
 "use client";
 
 import { scrollableModalProps } from "@/assets/modals/modalConfig";
-import {
-  listAllProxyInspectRules,
-  listProxyInspectRules,
-  listProxyInstances,
-} from "@/api/proxy";
+import { listProxyInspectRules, listProxyInstances } from "@/api/proxy";
 import type { ProxyInstance } from "@/types/proxy";
+import type { ProxyInspectRule } from "@/types/inspect";
 import { Button, Checkbox, Collapse, DatePicker, Form, Input, Modal, Select } from "antd";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import type { AccessLogActionFilter } from "@/utils/accessLogFilters";
+import { accessLogStringListActive } from "@/utils/accessLogFilters";
 import { ACCESS_LOG_ATTACK_KINDS } from "@/utils/accessLogSegment";
 import { useTranslation } from "@/contexts/LocaleContext";
 import { useEffect, useMemo, useState } from "react";
 
 export type AccessLogFiltersValues = {
-  instance_id: string;
+  instance_ids: string[];
   id: string;
   user: string;
   source: string;
@@ -25,15 +23,16 @@ export type AccessLogFiltersValues = {
   search_only: boolean;
   from: string;
   to: string;
-  action: AccessLogActionFilter;
-  attack_kind: string;
+  actions: AccessLogActionFilter[];
+  attack_kinds: string[];
   policy_anomaly_q: string;
   decision_rule_ref: string;
-  inspect_rule_id: string;
+  inspect_rule_ids: string[];
+  unviewed_only: boolean;
 };
 
 export const ACCESS_LOG_EMPTY_FILTERS: AccessLogFiltersValues = {
-  instance_id: "",
+  instance_ids: [],
   id: "",
   user: "",
   source: "",
@@ -42,11 +41,12 @@ export const ACCESS_LOG_EMPTY_FILTERS: AccessLogFiltersValues = {
   search_only: false,
   from: "",
   to: "",
-  action: "",
-  attack_kind: "",
+  actions: [],
+  attack_kinds: [],
   policy_anomaly_q: "",
   decision_rule_ref: "",
-  inspect_rule_id: "",
+  inspect_rule_ids: [],
+  unviewed_only: false,
 };
 
 type PeriodValue = [Dayjs | null, Dayjs | null] | null;
@@ -93,10 +93,18 @@ function collapseKeysForFilters(values: AccessLogFiltersValues): string[] {
   if (values.from || values.to) {
     keys.push("period");
   }
-  if (values.action || values.decision_rule_ref || values.inspect_rule_id) {
+  if (
+    accessLogStringListActive(values.actions) ||
+    values.decision_rule_ref ||
+    accessLogStringListActive(values.inspect_rule_ids)
+  ) {
     keys.push("rules");
   }
-  if (values.attack_kind || values.policy_anomaly_q) {
+  if (
+    accessLogStringListActive(values.attack_kinds) ||
+    values.policy_anomaly_q ||
+    values.unviewed_only
+  ) {
     keys.push("attacks");
   }
   if (
@@ -108,7 +116,7 @@ function collapseKeysForFilters(values: AccessLogFiltersValues): string[] {
   ) {
     keys.push("request");
   }
-  if (values.instance_id) {
+  if (accessLogStringListActive(values.instance_ids)) {
     keys.push("instance");
   }
   return keys;
@@ -117,7 +125,7 @@ function collapseKeysForFilters(values: AccessLogFiltersValues): string[] {
 function filtersFromForm(values: FormValues): AccessLogFiltersValues {
   const period = values.period;
   return {
-    instance_id: values.instance_id ?? "",
+    instance_ids: values.instance_ids ?? [],
     id: values.id?.trim() ?? "",
     user: values.user?.trim() ?? "",
     source: values.source?.trim() ?? "",
@@ -126,11 +134,12 @@ function filtersFromForm(values: FormValues): AccessLogFiltersValues {
     search_only: values.search_only ?? false,
     from: period?.[0]?.isValid() ? period[0]!.toDate().toISOString() : "",
     to: period?.[1]?.isValid() ? period[1]!.toDate().toISOString() : "",
-    action: values.action ?? "",
-    attack_kind: values.attack_kind ?? "",
+    actions: values.actions ?? [],
+    attack_kinds: values.attack_kinds ?? [],
     policy_anomaly_q: values.policy_anomaly_q?.trim() ?? "",
     decision_rule_ref: values.decision_rule_ref?.trim() ?? "",
-    inspect_rule_id: values.inspect_rule_id ?? "",
+    inspect_rule_ids: values.inspect_rule_ids ?? [],
+    unviewed_only: values.unviewed_only ?? false,
   };
 }
 
@@ -165,17 +174,35 @@ export function AccessLogFiltersModal({
       return;
     }
     let cancelled = false;
-    const loadRules = instanceId
-      ? () => listProxyInspectRules(instanceId)
-      : () => listAllProxyInspectRules();
+    const loadRules = async () => {
+      if (instanceId) {
+        const inspect = await listProxyInspectRules(instanceId);
+        return inspect.map((r) => ({
+          value: r.id,
+          label: r.name || r.id,
+        }));
+      }
+      const instances = await listProxyInstances();
+      const batches = await Promise.all(
+        instances.map((i) =>
+          listProxyInspectRules(i.id).catch(() => [] as ProxyInspectRule[]),
+        ),
+      );
+      return batches.flatMap((rules, idx) => {
+        const inst = instances[idx];
+        const tag = inst.name || inst.listen || inst.id;
+        return rules.map((r) => ({
+          value: r.id,
+          label: `[${tag}] ${r.name || r.id}`,
+        }));
+      });
+    };
     void loadRules()
-      .then((inspect) => {
+      .then((options) => {
         if (cancelled) {
           return;
         }
-        setInspectOptions(
-          inspect.map((r) => ({ value: r.id, label: r.name || r.id })),
-        );
+        setInspectOptions(options);
       })
       .catch(() => {
         if (!cancelled) {
@@ -220,15 +247,17 @@ export function AccessLogFiltersModal({
               label: t("accessLog.filtersInstance"),
               children: (
                 <Form.Item
-                  name="instance_id"
+                  name="instance_ids"
                   label={t("accessLog.col.instance")}
                   className={FORM_ITEM_CLASS}
                 >
                   <Select
                     size="small"
+                    mode="multiple"
                     allowClear
                     showSearch
                     optionFilterProp="label"
+                    maxTagCount="responsive"
                     placeholder={t("common.any")}
                     options={instanceOptions}
                   />
@@ -257,10 +286,12 @@ export function AccessLogFiltersModal({
         label: t("accessLog.filtersDecision"),
         children: (
           <>
-            <Form.Item name="action" label={t("common.action")} className={FORM_ITEM_CLASS}>
+            <Form.Item name="actions" label={t("common.action")} className={FORM_ITEM_CLASS}>
               <Select
                 size="small"
+                mode="multiple"
                 allowClear
+                maxTagCount="responsive"
                 placeholder={t("common.any")}
                 options={[
                   { value: "1", label: t("accessLog.filterAllowed") },
@@ -281,15 +312,17 @@ export function AccessLogFiltersModal({
               />
             </Form.Item>
             <Form.Item
-              name="inspect_rule_id"
+              name="inspect_rule_ids"
               label={t("accessLog.inspectRule")}
               className={FORM_ITEM_CLASS}
             >
               <Select
                 size="small"
+                mode="multiple"
                 allowClear
                 showSearch
                 optionFilterProp="label"
+                maxTagCount="responsive"
                 placeholder={t("common.any")}
                 options={inspectOptions}
               />
@@ -303,13 +336,15 @@ export function AccessLogFiltersModal({
         children: (
           <>
             <Form.Item
-              name="attack_kind"
+              name="attack_kinds"
               label={t("accessLog.filterAttackKind")}
               className={FORM_ITEM_CLASS}
             >
               <Select
                 size="small"
+                mode="multiple"
                 allowClear
+                maxTagCount="responsive"
                 placeholder={t("accessLog.filterAttackKindAny")}
                 options={ACCESS_LOG_ATTACK_KINDS.map((k) => ({
                   value: k.id,
@@ -328,6 +363,15 @@ export function AccessLogFiltersModal({
                 autoComplete="off"
                 placeholder={t("accessLog.filterPolicyAnomalyQPlaceholder")}
               />
+            </Form.Item>
+            <Form.Item
+              name="unviewed_only"
+              valuePropName="checked"
+              className="!mb-0"
+            >
+              <Checkbox className="text-sm">
+                {t("accessLog.filterUnviewedOnly")}
+              </Checkbox>
             </Form.Item>
           </>
         ),

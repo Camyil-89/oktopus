@@ -110,12 +110,14 @@ func (s *Service) ValidateScript(_ context.Context, script string) error {
 }
 
 type SyncRuleInput struct {
-	ID        *string
-	Name      string
-	Script    *string
-	Action    int16
-	Enabled   bool
-	SortOrder int
+	ID             *string
+	Name           string
+	Script         *string
+	RuleType       string
+	Action         int16
+	Enabled        bool
+	MarkSuspicious bool
+	SortOrder      int
 }
 
 func (s *Service) SyncAndPublish(ctx context.Context, instanceID uuid.UUID, inputs []SyncRuleInput) ([]domain.RuleSummary, error) {
@@ -177,53 +179,68 @@ func normalizeSyncInputs(instanceID uuid.UUID, inputs []SyncRuleInput, existingS
 			return nil, fmt.Errorf("rule %q: invalid action", name)
 		}
 		out = append(out, domain.Rule{
-			ID:         ruleID,
-			InstanceID: instanceID,
-			Name:       name,
-			Script:    script,
-			Action:    action,
-			Enabled:   in.Enabled,
-			SortOrder: in.SortOrder,
+			ID:             ruleID,
+			InstanceID:     instanceID,
+			Name:           name,
+			Script:         script,
+			RuleType:       domain.NormalizeRuleType(in.RuleType),
+			Action:         action,
+			Enabled:        in.Enabled,
+			MarkSuspicious: in.MarkSuspicious,
+			SortOrder:      in.SortOrder,
 		})
 	}
 	return out, nil
 }
 
 func validateRulesCompile(rules []domain.Rule) error {
-	if len(rules) == 0 {
-		return nil
-	}
-	inputs := make([]inspect.RuleInput, len(rules))
-	for i, r := range rules {
-		inputs[i] = inspect.RuleInput{
-			ID:     r.ID,
-			Name:   r.Name,
-			Action: r.Action,
-			Script: r.Script,
+	for _, ruleType := range []string{domain.RuleTypeRequest, domain.RuleTypeResponse} {
+		if err := validateRulesCompileForType(rules, ruleType); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func validateRulesCompileForType(rules []domain.Rule, ruleType string) error {
+	inputs := ruleInputsForType(rules, ruleType, false)
+	if len(inputs) == 0 {
+		return nil
 	}
 	_, err := inspect.BuildProgram(inputs)
 	return err
 }
 
-func compileRunner(rules []domain.Rule) (*inspect.Runner, error) {
-	inputs := make([]inspect.RuleInput, 0, len(rules))
+func ruleInputsForType(rules []domain.Rule, ruleType string, enabledOnly bool) []inspect.RuleInput {
+	var inputs []inspect.RuleInput
 	for _, r := range rules {
-		if !r.Enabled {
+		if domain.NormalizeRuleType(r.RuleType) != ruleType {
+			continue
+		}
+		if enabledOnly && !r.Enabled {
 			continue
 		}
 		inputs = append(inputs, inspect.RuleInput{
-			ID:     r.ID,
-			Name:   r.Name,
-			Action: r.Action,
-			Script: r.Script,
+			ID:             r.ID,
+			Name:           r.Name,
+			Action:         r.Action,
+			Script:         r.Script,
+			MarkSuspicious: r.MarkSuspicious,
 		})
 	}
-	prog, err := inspect.BuildProgram(inputs)
+	return inputs
+}
+
+func compileRunners(rules []domain.Rule) (*inspect.Runners, error) {
+	reqProg, err := inspect.BuildProgram(ruleInputsForType(rules, domain.RuleTypeRequest, true))
 	if err != nil {
 		return nil, err
 	}
-	return inspect.NewRunner(prog), nil
+	respProg, err := inspect.BuildProgram(ruleInputsForType(rules, domain.RuleTypeResponse, true))
+	if err != nil {
+		return nil, err
+	}
+	return inspect.NewRunners(reqProg, respProg), nil
 }
 
 func revisionFromRules(rules []domain.Rule) string {
@@ -232,6 +249,8 @@ func revisionFromRules(rules []domain.Rule) string {
 		if !r.Enabled {
 			continue
 		}
+		h.Write([]byte(domain.NormalizeRuleType(r.RuleType)))
+		h.Write([]byte{0})
 		h.Write([]byte(r.Name))
 		h.Write([]byte{0})
 		h.Write([]byte(r.Script))
@@ -273,12 +292,12 @@ func (s *Service) attemptPublish(instanceID uuid.UUID) error {
 		return err
 	}
 	rev := revisionFromRules(rules)
-	runner, err := compileRunner(rules)
+	runners, err := compileRunners(rules)
 	if err != nil {
 		rt.finishBuild(nil, rev, err)
 		return err
 	}
-	rt.finishBuild(runner, rev, nil)
+	rt.finishBuild(runners, rev, nil)
 	if rev == prevRev {
 		return nil
 	}

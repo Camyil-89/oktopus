@@ -56,7 +56,7 @@ func (f *Fleet) ApplyFleet(ctx context.Context, runtimes []proxyinstanceservice.
 		} else if rt.Name != "" {
 			m.SetInstanceName(rt.Name)
 		}
-		if err := m.Apply(ctx, rt.Config, rt.ACLEngine, rt.InspectRunner); err != nil {
+		if err := m.Apply(ctx, rt.Config, rt.ACLEngine, rt.InspectRunners); err != nil {
 			if f.log != nil {
 				label := rt.Name
 				if label == "" {

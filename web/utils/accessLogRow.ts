@@ -4,6 +4,7 @@ import { parseAccessLogExtra } from "@/utils/accessLogExtra";
 export function normalizeAccessLogRow(row: ProxyAccessLogRow): ProxyAccessLogRow {
   return {
     ...row,
+    viewed: Boolean(row.viewed),
     extra: parseAccessLogExtra(row.extra),
   };
 }

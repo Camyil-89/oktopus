@@ -2,8 +2,10 @@ package view
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	authmw "oktopus/internal/api/auth/middleware"
 	"oktopus/internal/api/platform/response"
+	"oktopus/internal/apperr"
 	"oktopus/internal/db/proxyaccesslog/domain"
 	"oktopus/internal/db/proxyaccesslog/repository"
 	"oktopus/internal/proxy/observe"
@@ -42,7 +45,6 @@ func (h *AccessLogHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	filter := repository.ListFilter{
-		InstanceID:      strings.TrimSpace(r.URL.Query().Get("instance_id")),
 		ID:              strings.TrimSpace(r.URL.Query().Get("id")),
 		User:            strings.TrimSpace(r.URL.Query().Get("user")),
 		Source:          strings.TrimSpace(r.URL.Query().Get("source")),
@@ -51,20 +53,23 @@ func (h *AccessLogHandler) List(w http.ResponseWriter, r *http.Request) {
 		SearchOnly:      queryBool(r.URL.Query().Get("search_only")),
 		ErrorKind:       parseAccessLogErrorKind(r.URL.Query().Get("error_kind")),
 		Segment:         strings.TrimSpace(r.URL.Query().Get("segment")),
-		AttackKind:      "",
 		PolicyAnomalyQ:  strings.TrimSpace(r.URL.Query().Get("policy_anomaly_q")),
 		DecisionRuleRef: strings.TrimSpace(r.URL.Query().Get("decision_rule_ref")),
-		InspectRuleID:   strings.TrimSpace(r.URL.Query().Get("inspect_rule_id")),
+		UnviewedOnly:    queryBool(r.URL.Query().Get("unviewed_only")),
 	}
 	if !repository.ValidAccessLogSegment(filter.Segment) {
 		response.Error(w, http.StatusBadRequest, "invalid segment")
 		return
 	}
-	if kind, err := parseAccessLogAttackKind(r.URL.Query().Get("attack_kind")); err != nil {
-		response.Error(w, http.StatusBadRequest, "invalid attack_kind")
-		return
-	} else {
-		filter.AttackKind = kind
+	for _, raw := range queryStringList(r.URL.Query(), "attack_kind") {
+		kind, err := parseAccessLogAttackKind(raw)
+		if err != nil {
+			response.Error(w, http.StatusBadRequest, "invalid attack_kind")
+			return
+		}
+		if kind != "" {
+			filter.AttackKinds = append(filter.AttackKinds, kind)
+		}
 	}
 	if filter.ID != "" {
 		if _, err := uuid.Parse(filter.ID); err != nil {
@@ -72,27 +77,29 @@ func (h *AccessLogHandler) List(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if actionRaw := strings.TrimSpace(r.URL.Query().Get("action")); actionRaw != "" {
-		action, err := strconv.ParseInt(actionRaw, 10, 32)
+	for _, raw := range queryStringList(r.URL.Query(), "action") {
+		action, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 32)
 		if err != nil || (action != 0 && action != 1) {
 			response.Error(w, http.StatusBadRequest, "invalid action")
 			return
 		}
-		filter.Action = int32(action)
-	} else {
-		filter.Action = -1
+		filter.Actions = append(filter.Actions, uint8(action))
 	}
-	if filter.InspectRuleID != "" {
-		if _, err := uuid.Parse(filter.InspectRuleID); err != nil {
+	for _, raw := range queryStringList(r.URL.Query(), "inspect_rule_id") {
+		parsed, err := uuid.Parse(strings.TrimSpace(raw))
+		if err != nil {
 			response.Error(w, http.StatusBadRequest, "invalid inspect_rule_id")
 			return
 		}
+		filter.InspectRuleIDs = append(filter.InspectRuleIDs, parsed)
 	}
-	if filter.InstanceID != "" {
-		if _, err := uuid.Parse(filter.InstanceID); err != nil {
+	for _, raw := range queryStringList(r.URL.Query(), "instance_id") {
+		parsed, err := uuid.Parse(strings.TrimSpace(raw))
+		if err != nil {
 			response.Error(w, http.StatusBadRequest, "invalid instance_id")
 			return
 		}
+		filter.InstanceIDs = append(filter.InstanceIDs, parsed)
 	}
 	if raw := strings.TrimSpace(r.URL.Query().Get("from")); raw != "" {
 		t, err := time.Parse(time.RFC3339, raw)
@@ -110,7 +117,6 @@ func (h *AccessLogHandler) List(w http.ResponseWriter, r *http.Request) {
 		}
 		filter.To = &t
 	}
-
 	pageData, err := h.logs.List(r.Context(), filter, page, pageSize)
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, "list access log failed")
@@ -165,9 +171,127 @@ func (h *AccessLogHandler) DeleteByPeriod(w http.ResponseWriter, r *http.Request
 	response.JSON(w, http.StatusOK, deleteByPeriodResponse{Deleted: deleted})
 }
 
+func (h *AccessLogHandler) SetSuspicious(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		response.Error(w, http.StatusMethodNotAllowed, string(apperr.MethodNotAllowed))
+		return
+	}
+	var body setSuspiciousRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		response.Error(w, http.StatusBadRequest, string(apperr.InvalidJSON))
+		return
+	}
+	id, err := uuid.Parse(strings.TrimSpace(body.ID))
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, string(apperr.AccessLogInvalidID))
+		return
+	}
+	updated, err := h.logs.SetSuspicious(r.Context(), id, body.Suspicious)
+	if err != nil {
+		switch {
+		case errors.Is(err, proxyaccesslogservice.ErrAccessLogNotFound):
+			response.Error(w, http.StatusNotFound, string(apperr.AccessLogNotFound))
+		case errors.Is(err, proxyaccesslogservice.ErrAccessLogSuspiciousNotManual):
+			response.Error(w, http.StatusBadRequest, string(apperr.AccessLogSuspiciousNotManual))
+		default:
+			response.Error(w, http.StatusInternalServerError, string(apperr.AccessLogUpdateFailed))
+		}
+		return
+	}
+	response.JSON(w, http.StatusOK, toAccessLogRow(updated))
+}
+
+func (h *AccessLogHandler) SetViewed(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		response.Error(w, http.StatusMethodNotAllowed, string(apperr.MethodNotAllowed))
+		return
+	}
+	var body setViewedRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		response.Error(w, http.StatusBadRequest, string(apperr.InvalidJSON))
+		return
+	}
+	if body.AllUnviewedSignals {
+		if !body.Viewed {
+			response.Error(w, http.StatusBadRequest, "all_unviewed_signals requires viewed=true")
+			return
+		}
+		var instanceID *uuid.UUID
+		if raw := strings.TrimSpace(body.InstanceID); raw != "" {
+			parsed, err := uuid.Parse(raw)
+			if err != nil {
+				response.Error(w, http.StatusBadRequest, "invalid instance_id")
+				return
+			}
+			instanceID = &parsed
+		}
+		n, err := h.logs.MarkAllUnviewedSignals(r.Context(), instanceID)
+		if err != nil {
+			response.Error(w, http.StatusInternalServerError, string(apperr.AccessLogUpdateFailed))
+			return
+		}
+		response.JSON(w, http.StatusOK, setViewedBatchResponse{Updated: n})
+		return
+	}
+	if len(body.IDs) > 0 {
+		ids := make([]uuid.UUID, 0, len(body.IDs))
+		for _, raw := range body.IDs {
+			parsed, err := uuid.Parse(strings.TrimSpace(raw))
+			if err != nil {
+				response.Error(w, http.StatusBadRequest, string(apperr.AccessLogInvalidID))
+				return
+			}
+			ids = append(ids, parsed)
+		}
+		if err := h.logs.SetViewedBatch(r.Context(), ids, body.Viewed); err != nil {
+			response.Error(w, http.StatusInternalServerError, string(apperr.AccessLogUpdateFailed))
+			return
+		}
+		response.JSON(w, http.StatusOK, setViewedBatchResponse{Updated: len(ids)})
+		return
+	}
+	id, err := uuid.Parse(strings.TrimSpace(body.ID))
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, string(apperr.AccessLogInvalidID))
+		return
+	}
+	updated, err := h.logs.SetViewed(r.Context(), id, body.Viewed)
+	if err != nil {
+		switch {
+		case errors.Is(err, proxyaccesslogservice.ErrAccessLogNotFound):
+			response.Error(w, http.StatusNotFound, string(apperr.AccessLogNotFound))
+		default:
+			response.Error(w, http.StatusInternalServerError, string(apperr.AccessLogUpdateFailed))
+		}
+		return
+	}
+	response.JSON(w, http.StatusOK, toAccessLogRow(updated))
+}
+
 func queryBool(raw string) bool {
 	raw = strings.TrimSpace(strings.ToLower(raw))
 	return raw == "1" || raw == "true" || raw == "yes"
+}
+
+func queryStringList(q url.Values, key string) []string {
+	vals := q[key]
+	if len(vals) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(vals))
+	for _, v := range vals {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		for _, part := range strings.Split(v, ",") {
+			part = strings.TrimSpace(part)
+			if part != "" {
+				out = append(out, part)
+			}
+		}
+	}
+	return out
 }
 
 func parseAccessLogErrorKind(raw string) string {
@@ -210,6 +334,23 @@ type deleteByPeriodResponse struct {
 	Deleted int64 `json:"deleted"`
 }
 
+type setSuspiciousRequest struct {
+	ID          string `json:"id"`
+	Suspicious  bool   `json:"suspicious"`
+}
+
+type setViewedRequest struct {
+	ID                   string   `json:"id"`
+	IDs                  []string `json:"ids"`
+	Viewed               bool     `json:"viewed"`
+	AllUnviewedSignals   bool     `json:"all_unviewed_signals"`
+	InstanceID           string   `json:"instance_id"`
+}
+
+type setViewedBatchResponse struct {
+	Updated int `json:"updated"`
+}
+
 type accessLogListResponse struct {
 	Count    int64                  `json:"count"`
 	Page     int                    `json:"page"`
@@ -230,6 +371,7 @@ type accessLogRowResponse struct {
 	InspectRuleID      *string         `json:"inspect_rule_id"`
 	DeniedBy           *string         `json:"denied_by"`
 	DecisionRuleRef    string          `json:"decision_rule_ref,omitempty"`
+	Viewed             bool            `json:"viewed"`
 	Extra              json.RawMessage `json:"extra"`
 }
 
@@ -260,6 +402,7 @@ func toAccessLogRow(row domain.Entry) accessLogRowResponse {
 		InspectRuleID:      inspectRuleID,
 		DeniedBy:           deniedBy,
 		DecisionRuleRef:    row.DecisionRuleRef,
+		Viewed:             row.Viewed != 0,
 		Extra:              json.RawMessage(extra),
 	}
 }

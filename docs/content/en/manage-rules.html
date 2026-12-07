@@ -16,9 +16,12 @@
                       <button type="button" class="ui-mock-tab is-active tour-zone" tabindex="0" data-mock-tab="acl"
                         data-tour-title="ACL tab"
                         data-tour-body="Squid policy, Lists. Click to show this tab.">ACL / http_access</button>
-                      <button type="button" class="ui-mock-tab tour-zone" tabindex="0" data-mock-tab="inspect"
-                        data-tour-title="Inspect tab"
-                        data-tour-body="Lua rules on outbound HTTP after ACL allow; MITM only. Click to open the inspect mock.">Inspect</button>
+                      <button type="button" class="ui-mock-tab tour-zone" tabindex="0" data-mock-tab="inspect-request"
+                        data-tour-title="Outbound inspection"
+                        data-tour-body="Lua on outbound HTTP after ACL allow; MITM only.">Outbound inspection</button>
+                      <button type="button" class="ui-mock-tab tour-zone" tabindex="0" data-mock-tab="inspect-response"
+                        data-tour-title="Inbound inspection"
+                        data-tour-body="Lua on origin responses before they reach the client; MITM only.">Inbound inspection</button>
                     </div>
                     <div class="ui-mock-tab-panels">
                       <div class="ui-mock-tab-panel is-active" data-mock-tab-panel="acl">
@@ -35,7 +38,7 @@ http_access deny all</div>
                           </div>
                         </div>
                       </div>
-                      <div class="ui-mock-tab-panel" data-mock-tab-panel="inspect">
+                      <div class="ui-mock-tab-panel" data-mock-tab-panel="inspect-request">
                         <div class="ui-mock-alert tour-zone" tabindex="0"
                           data-tour-title="MITM required"
                           data-tour-body="In tunnel mode the card is disabled with a warning: inspect works only with MITM and trusted CA on clients.">
@@ -66,6 +69,17 @@ http_access deny all</div>
                           <div class="ui-mock-editor ui-mock-editor--snippet">if ctx.method == "POST" then return 0 end</div>
                         </div>
                       </div>
+                      <div class="ui-mock-tab-panel" data-mock-tab-panel="inspect-response">
+                        <div class="ui-mock-panel tour-zone" tabindex="0"
+                          data-tour-title="Inbound inspection"
+                          data-tour-body="Same controls as outbound: ordered Lua rules on the response (downloads, Content-Disposition).">
+                          <p class="ui-mock-panel-title">Inbound response inspection</p>
+                          <div class="ui-mock-table-wrap">
+                            <div class="ui-mock-table-head" style="grid-template-columns:28px 1fr 0.7fr 0.5fr"><span>#</span><span>Name</span><span>Action</span><span>On</span></div>
+                            <div class="ui-mock-table-row" style="grid-template-columns:28px 1fr 0.7fr 0.5fr"><span>1</span><span>block_exe_download</span><span class="ui-mock-tag-deny">deny</span><span>●</span></div>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -94,4 +108,4 @@ http_access deny all</div>
             <p>See <a href="rules-acl-syntax.html">ACL syntax</a> under Reference for directives, types, and examples.</p>
 
             <h2 id="mr-inspect">Inspect (short)</h2>
-            <p>Each instance has its own ACL and inspect rules; only Lists are shared. If the tab says MITM is required, switch connect mode in <a href="proxy.html">instance settings</a> and trust the CA on clients.</p>
+            <p>Next to ACL: <strong>Outbound inspection</strong> and <strong>Inbound inspection</strong> (responses to the client) — each with its own rule order. Add a rule, write Lua or pick a template. Custom outbound templates: <code>web/assets/inspect/luaExamples.custom.ts</code>. On match, allow or deny (deny on response → 403 instead of the body). Requires <strong>MITM</strong> and the CA on clients — <a href="proxy.html">instance settings</a>. Per-instance ACL and inspect rules; only Lists are shared.</p>

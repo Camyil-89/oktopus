@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -54,7 +55,7 @@ func (c *Collector) mergeBytesIntoBucketsLocked(now time.Time, out []TrafficBuck
 	endBucket := nowSec / seriesBucketSec
 	startBucket := endBucket - int64(seriesBucketCount-1)
 
-	liveSec := c.liveByteSec
+	liveSec := atomic.LoadInt64(&c.liveByteSec)
 	for sec, bt := range c.bytesBySec {
 		if sec < cutoffSec {
 			continue
@@ -77,12 +78,16 @@ func (c *Collector) mergeBytesIntoBucketsLocked(now time.Time, out []TrafficBuck
 		if bucketIdx >= startBucket && bucketIdx <= endBucket {
 			i := int(bucketIdx - startBucket)
 			if i >= 0 && i < seriesBucketCount {
-				out[i].BytesUpAllow += c.liveUpAllow
-				out[i].BytesUpDeny += c.liveUpDeny
-				out[i].BytesDownAllow += c.liveDownAllow
-				out[i].BytesDownDeny += c.liveDownDeny
-				out[i].BytesUp += c.liveUpAllow + c.liveUpDeny
-				out[i].BytesDown += c.liveDownAllow + c.liveDownDeny
+				upA := atomic.LoadInt64(&c.liveUpAllow)
+				upD := atomic.LoadInt64(&c.liveUpDeny)
+				downA := atomic.LoadInt64(&c.liveDownAllow)
+				downD := atomic.LoadInt64(&c.liveDownDeny)
+				out[i].BytesUpAllow += upA
+				out[i].BytesUpDeny += upD
+				out[i].BytesDownAllow += downA
+				out[i].BytesDownDeny += downD
+				out[i].BytesUp += upA + upD
+				out[i].BytesDown += downA + downD
 			}
 		}
 	}

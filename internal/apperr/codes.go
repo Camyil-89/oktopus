@@ -36,6 +36,11 @@ const (
 	ClearForbiddenPageFailed Code = "clear_forbidden_page_failed"
 	ClearGatewayPageFailed   Code = "clear_gateway_page_failed"
 
+	AccessLogInvalidID           Code = "access_log_invalid_id"
+	AccessLogNotFound            Code = "access_log_not_found"
+	AccessLogSuspiciousNotManual Code = "access_log_suspicious_not_manual"
+	AccessLogUpdateFailed        Code = "access_log_update_failed"
+
 	InvalidCredentials       Code = "invalid_credentials"
 	UserDisabled             Code = "user_disabled"
 	LoginTemporarilyDisabled Code = "login_temporarily_disabled"

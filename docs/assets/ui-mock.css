@@ -464,7 +464,8 @@
   height: 500px;
 }
 
-.ui-mock--rules .ui-mock-tab-panel[data-mock-tab-panel="inspect"] {
+.ui-mock--rules .ui-mock-tab-panel[data-mock-tab-panel="inspect-request"],
+.ui-mock--rules .ui-mock-tab-panel[data-mock-tab-panel="inspect-response"] {
   overflow-x: hidden;
   overflow-y: auto;
   min-height: 0;

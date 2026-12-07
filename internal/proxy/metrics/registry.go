@@ -57,13 +57,7 @@ func (r *Registry) RecentRequestsPerSec() float64 {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, c := range r.byID {
-		c.mu.Lock()
-		for sec := now - window; sec < now; sec++ {
-			if b := c.bySec[sec]; b != nil {
-				requests += b.requests
-			}
-		}
-		c.mu.Unlock()
+		requests += c.RecentRequestsInWindow(now, window)
 	}
 	return float64(requests) / window
 }

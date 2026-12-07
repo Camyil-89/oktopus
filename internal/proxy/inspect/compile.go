@@ -13,9 +13,10 @@ const maxScriptBytes = 64 * 1024
 
 // CompiledRule — метаданные правила в активной программе.
 type CompiledRule struct {
-	ID     uuid.UUID
-	Name   string
-	Action int16 // 0 = deny on match, 1 = allow on match
+	ID             uuid.UUID
+	Name           string
+	Action         int16 // 0 = deny on match, 1 = allow on match
+	MarkSuspicious bool  // при совпадении — вкладка «Подозрительное» в журнале
 }
 
 // Program — скомпилированный набор Lua-правил.
@@ -26,18 +27,20 @@ type Program struct {
 }
 
 type ruleSource struct {
-	ID     uuid.UUID
-	Name   string
-	Action int16
-	Script string
+	ID             uuid.UUID
+	Name           string
+	Action         int16
+	Script         string
+	MarkSuspicious bool
 }
 
 // RuleInput — вход для компиляции из домена.
 type RuleInput struct {
-	ID     uuid.UUID
-	Name   string
-	Action int16
-	Script string
+	ID             uuid.UUID
+	Name           string
+	Action         int16
+	Script         string
+	MarkSuspicious bool
 }
 
 // BuildProgram компилирует включённые правила в Program.
@@ -69,9 +72,10 @@ func CompileProgram(rules []ruleSource) (*Program, error) {
 			return nil, fmt.Errorf("rule %q: %w", r.Name, err)
 		}
 		compiled = append(compiled, CompiledRule{
-			ID:     r.ID,
-			Name:   r.Name,
-			Action: r.Action,
+			ID:             r.ID,
+			Name:           r.Name,
+			Action:         r.Action,
+			MarkSuspicious: r.MarkSuspicious,
 		})
 		functionNames[i] = fmtInspectFn(i)
 		fmt.Fprintf(&b, "-- rule %d: %s\n", i, r.Name)

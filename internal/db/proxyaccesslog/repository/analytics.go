@@ -31,6 +31,8 @@ type WidgetQuery struct {
 	Page        int    // table: номер страницы, с 1
 	PageSize    int    // table: строк на странице, макс. 100
 	Search      string // table: подстрока ILIKE по search_columns
+	// SourceAddressAggregate — для group_by source_address: host (без порта) или host_port.
+	SourceAddressAggregate string
 	// FieldNonempty — дополнительно к filters.field_nonempty для одного виджета.
 	FieldNonempty []string
 }

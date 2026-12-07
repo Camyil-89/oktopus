@@ -58,7 +58,9 @@ func EnsureSchema(ctx context.Context, conn driver.Conn) error {
     decision_rule_ref String,
     search_engine String,
     search_query String,
-    inspect_error String
+    inspect_error String,
+    policy_anomaly_attack UInt8 DEFAULT 0,
+    viewed UInt8 DEFAULT 0
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMM(created_at)
@@ -78,6 +80,16 @@ ORDER BY (created_at, field_key, inspect_rule_id, log_id)`,
 	for _, sql := range stmts {
 		if err := conn.Exec(ctx, sql); err != nil {
 			return fmt.Errorf("clickhouse schema: %w", err)
+		}
+	}
+	alters := []string{
+		`ALTER TABLE proxy_access_log ADD COLUMN IF NOT EXISTS instance_id UUID DEFAULT '00000000-0000-0000-000000000000'`,
+		`ALTER TABLE proxy_access_log ADD COLUMN IF NOT EXISTS policy_anomaly_attack UInt8 DEFAULT 0`,
+		`ALTER TABLE proxy_access_log ADD COLUMN IF NOT EXISTS viewed UInt8 DEFAULT 0`,
+	}
+	for _, sql := range alters {
+		if err := conn.Exec(ctx, sql); err != nil {
+			return fmt.Errorf("clickhouse schema alter: %w", err)
 		}
 	}
 	return nil

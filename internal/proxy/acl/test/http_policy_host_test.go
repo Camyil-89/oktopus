@@ -17,7 +17,7 @@ http_access deny loopback
 http_access allow public
 http_access deny all
 `)
-	mw := eng.Hooks(nil).OnHTTPRequest
+	mw := eng.Hooks(nil, true).OnHTTPRequest
 	ctx := observe.WithSNI(context.Background(), "public.test")
 
 	req, err := stdhttp.NewRequest(stdhttp.MethodGet, "https://127.0.0.1:9555/secret", nil)

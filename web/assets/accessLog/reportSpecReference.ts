@@ -161,6 +161,10 @@ query.field_nonempty — массив полей group_by: значение не
 query.limit — bar: топ-N (по умолчанию 20, макс. 100); table: page size (20, макс. 100)
 query.order — asc | desc
 
+query.source_address_aggregate (необязательно) — при group_by source_address:
+  host (по умолчанию) — агрегация по IP/хосту без порта
+  host_port — полный источник host:port как в журнале
+
 Период (time) и filters вкладки задаются в UI панели — в JSON-ответе для «Редактировать дашборд» их не включай.`;
 
 export const ACCESS_LOG_REPORT_API_REFERENCE = `Access Log Report Spec (version ${ACCESS_LOG_REPORT_SPEC_VERSION})
@@ -207,6 +211,9 @@ query.field_nonempty — как filters.field_nonempty, только для ви
 
 query.limit — bar: топ-N (по умолчанию 20, макс. 100); table: размер страницы по умолчанию (20, макс. 100)
 query.order — asc | desc (по значению метрики)
+
+query.source_address_aggregate (необязательно) — при group_by source_address:
+  host (по умолчанию) — только IP/хост; host_port — host:port
 
 Таблица в ответе: data.columns, data.rows, data.values, data.total, data.page, data.page_size
 

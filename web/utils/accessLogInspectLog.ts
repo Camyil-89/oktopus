@@ -23,6 +23,23 @@ export const INSPECT_LOG_UPLOAD_FIELDS = [
     key: "upload_header_has_filename",
     description: "В Content-Disposition есть filename= (boolean)",
   },
+  {
+    key: "upload_suspect_kind",
+    description:
+      "multipart_filename | header_disposition | content_type — тип сигнала",
+  },
+  {
+    key: "upload_suspect_detail",
+    description: "Расширение, MIME или уточнение (см. upload_block_reason)",
+  },
+  {
+    key: "upload_confidence",
+    description: "high (есть filename) или medium (только MIME/размер тела)",
+  },
+  {
+    key: "upload_suspect_filename",
+    description: "Имя файла при известном filename",
+  },
 ] as const;
 
 export const INSPECT_LOG_GROUP_BY_PREFIX = "inspect_log.";

@@ -35,6 +35,8 @@ go run ./attack-and-tests/proxy-auth-ldap
 go run ./attack-and-tests/ssl-verify
 go run ./attack-and-tests/delay-access
 go run ./attack-and-tests/inspect-allow-deny
+go run ./attack-and-tests/inspect-response-download
+go run ./attack-and-tests/inspect-request-upload
 ```
 
 ### PoC обхода (`all` = lab + mitm/tunnel + сценарий)
@@ -101,5 +103,7 @@ go run ./attack-and-tests/dstdomain-normalization all
 | [ssl-verify](./ssl-verify/) | `ssl_verify skip/require` (compile + publish) |
 | [delay-access](./delay-access/) | `delay_pools` / `delay_access` (compile + publish) |
 | [inspect-allow-deny](./inspect-allow-deny/) | Lua-инспекция: action deny/allow on match (HTTP lab, только MITM) |
+| [inspect-response-download](./inspect-response-download/) | Response-инспекция: расширение, PE magic, маскировка под `.txt` |
+| [inspect-request-upload](./inspect-request-upload/) | Request-инспекция: multipart, JSON/form, octet-stream, image по размеру |
 
 Общий код: [`setup/`](./setup/), раннер: [`aclrun/`](./aclrun/).

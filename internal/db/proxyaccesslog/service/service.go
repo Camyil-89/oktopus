@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"oktopus/internal/db/proxyaccesslog/domain"
@@ -13,9 +14,11 @@ import (
 )
 
 const (
-	MinRetentionDays       = 1
-	DefaultRetentionDays   = 3
-	RetentionPurgeInterval = 15 * time.Minute
+	MinRetentionDays               = 1
+	DefaultRetentionDays           = 3
+	DefaultSuspiciousRetentionDays = 365
+	MaxListDefaultDays             = 31
+	RetentionPurgeInterval         = 15 * time.Minute
 )
 
 // RetentionUnlimited — значение access_log_retention_days в БД (0).
@@ -35,7 +38,33 @@ func New(repo repository.Repository, settings hostsettingsrepo.Repository, logge
 }
 
 func (s *Service) List(ctx context.Context, f repository.ListFilter, page, pageSize int) (repository.Page, error) {
+	f = s.applyDefaultListPeriod(ctx, f)
 	return s.repo.List(ctx, f, page, pageSize)
+}
+
+// applyDefaultListPeriod ограничивает список периодом хранения, если from/to не заданы
+// (без этого ClickHouse сканирует весь журнал и тяжёлые фильтры по inspect_kv).
+func (s *Service) applyDefaultListPeriod(ctx context.Context, f repository.ListFilter) repository.ListFilter {
+	if f.From != nil || f.To != nil {
+		return f
+	}
+	if strings.TrimSpace(f.ID) != "" {
+		return f
+	}
+	days := DefaultRetentionDays
+	if st, err := s.settings.Get(ctx); err == nil {
+		if st.AccessLogRetentionDays == RetentionUnlimited {
+			days = MaxListDefaultDays
+		} else if st.AccessLogRetentionDays >= MinRetentionDays {
+			days = int(st.AccessLogRetentionDays)
+		}
+	}
+	if days > MaxListDefaultDays {
+		days = MaxListDefaultDays
+	}
+	from := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
+	f.From = &from
+	return f
 }
 
 func (s *Service) DeleteBetween(ctx context.Context, from, to time.Time) (int64, error) {
@@ -65,16 +94,25 @@ func (s *Service) PurgeExpired(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	days := st.AccessLogRetentionDays
-	if days == RetentionUnlimited {
-		return nil
+	if st.AccessLogRetentionDays != RetentionUnlimited {
+		days := st.AccessLogRetentionDays
+		if days < MinRetentionDays {
+			days = MinRetentionDays
+		}
+		cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
+		if err := s.repo.DeleteBefore(ctx, cutoff, false); err != nil {
+			return err
+		}
 	}
-	if days < MinRetentionDays {
-		days = MinRetentionDays
-	}
-	cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
-	if err := s.repo.DeleteBefore(ctx, cutoff); err != nil {
-		return err
+	suspDays := st.AccessLogSuspiciousRetentionDays
+	if suspDays != RetentionUnlimited {
+		if suspDays < MinRetentionDays {
+			suspDays = DefaultSuspiciousRetentionDays
+		}
+		cutoff := time.Now().Add(-time.Duration(suspDays) * 24 * time.Hour)
+		if err := s.repo.DeleteBefore(ctx, cutoff, true); err != nil {
+			return err
+		}
 	}
 	return nil
 }

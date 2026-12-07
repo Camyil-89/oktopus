@@ -18,7 +18,6 @@ import (
 	"oktopus/internal/proxy/config"
 	"oktopus/internal/proxy/hooks"
 	"oktopus/internal/proxy/inspect"
-	"oktopus/internal/proxy/metrics"
 	"oktopus/internal/proxy/observe"
 	proxyhttp "oktopus/internal/proxy/http"
 	proxyhttps "oktopus/internal/proxy/https"
@@ -38,7 +37,7 @@ type Server struct {
 
 // New создаёт сервер. hooks может быть nil. engine — опубликованный ACL из БД.
 // accessRec логирует каждое ACL-решение; nil — без записи.
-func New(cfg config.Config, instanceID uuid.UUID, engine *acl.Engine, inspectRunner *inspect.Runner, h *hooks.Hooks, accessRec accesslog.Recorder, logger *log.Logger, authCache *auth.AuthCache) (*Server, error) {
+func New(cfg config.Config, instanceID uuid.UUID, engine *acl.Engine, inspectRunners *inspect.Runners, h *hooks.Hooks, accessRec accesslog.Recorder, logger *log.Logger, authCache *auth.AuthCache) (*Server, error) {
 	cfg = cfg.WithDefaults()
 	if logger == nil {
 		logger = log.Default()
@@ -47,7 +46,7 @@ func New(cfg config.Config, instanceID uuid.UUID, engine *acl.Engine, inspectRun
 	if engine == nil {
 		engine = acl.EmptyEngine()
 	}
-	h = mergeHooks(h, engine, inspectRunner, accessRec, cfg)
+	h = mergeHooks(h, engine, inspectRunners, accessRec, cfg)
 	aclSource := "database"
 
 	client := &stdhttp.Client{
@@ -186,19 +185,25 @@ func (s *Server) ServeHTTP(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	}
 }
 
-func mergeHooks(user *hooks.Hooks, engine *acl.Engine, inspectRunner *inspect.Runner, accessRec accesslog.Recorder, cfg config.Config) *hooks.Hooks {
+func mergeHooks(user *hooks.Hooks, engine *acl.Engine, inspectRunners *inspect.Runners, accessRec accesslog.Recorder, cfg config.Config) *hooks.Hooks {
 	if engine == nil {
 		engine = acl.EmptyEngine()
 	}
-	aclH := engine.Hooks(accessRec)
+	policyOnHTTPAllow := cfg.Connect != config.ConnectMITM
+	aclH := engine.Hooks(accessRec, policyOnHTTPAllow)
 	inspectEnabled := cfg.Connect == config.ConnectMITM
-	inspectMW := inspect.HTTPMiddleware(inspectRunner, accessRec, inspectEnabled)
+	var inspectReqMW hooks.HTTPRequestMiddleware
+	var inspectRespMW hooks.HTTPResponseMiddleware
+	if inspectRunners != nil {
+		inspectReqMW = inspect.HTTPMiddleware(inspectRunners.Request, accessRec, inspectEnabled)
+		inspectRespMW = inspect.HTTPResponseMiddleware(inspectRunners.Response, accessRec, inspectEnabled)
+	}
 	// Сначала ACL (быстро), затем Lua-инспекция только если ACL allow.
-	chainReq := chainACLThenInspectHTTP(aclH.OnHTTPRequest, inspectMW, userOnHTTP(user))
+	chainReq := chainACLThenInspectHTTP(aclH.OnHTTPRequest, inspectReqMW, userOnHTTP(user))
 	return &hooks.Hooks{
 		OnConnect:      hooks.ChainConnect(aclH.OnConnect, userOnConnect(user)),
 		OnHTTPRequest:  chainReq,
-		OnHTTPResponse: hooks.ChainHTTPResponse(aclH.OnHTTPResponse, userOnHTTPResponse(user)),
+		OnHTTPResponse: hooks.ChainHTTPResponse(aclH.OnHTTPResponse, inspectRespMW, userOnHTTPResponse(user)),
 	}
 }
 
@@ -237,8 +242,6 @@ func chainACLThenInspectHTTP(aclMW, inspectMW, userMW hooks.HTTPRequestMiddlewar
 			if d.Handled() {
 				return d
 			}
-		} else if req != nil {
-			metrics.ObserveHTTPPolicyFromACLContext(req.Context())
 		}
 		if userMW != nil {
 			return userMW(ctx, req)
