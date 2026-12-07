@@ -137,7 +137,7 @@
               <li><strong>postgresql</strong> — рабочие данные: пользователи, настройки прокси, правила ACL, сессии и прочие метаданные, с которыми работает API.</li>
               <li><strong>clickhouse</strong> — журнал доступа прокси и аналитика для отчётов; прокси пишет события, API отдаёт их в разделе журнала.</li>
             </ul>
-            <p>PostgreSQL и ClickHouse в compose проброшены <strong>только на localhost</strong> (порты из <code>.env</code>).</p>
+            <p>PostgreSQL и ClickHouse в compose проброшены <strong>только на localhost</strong> (порты из <code>.env</code>). У всех сервисов задано <code>restart: unless-stopped</code>: Docker перезапускает контейнер при сбое и поднимает стек после перезагрузки хоста (пока вы сами не остановили контейнеры).</p>
 
             <h2 id="qs-req">Что нужно</h2>
             <ul>

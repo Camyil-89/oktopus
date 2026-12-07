@@ -7,6 +7,7 @@ name: oktopus-onprem
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -24,6 +25,7 @@ services:
 
   clickhouse:
     image: clickhouse/clickhouse-server:24.8-alpine
+    restart: unless-stopped
     environment:
       CLICKHOUSE_DB: ${CLICKHOUSE_DATABASE}
       CLICKHOUSE_USER: ${CLICKHOUSE_USER}
@@ -45,6 +47,7 @@ services:
 
   oktopus:
     image: ${OKTOPUS_IMAGE:-ghcr.io/camyil-89/oktopus/oktopus:latest}
+    restart: unless-stopped
     build:
       context: .
       dockerfile: deploy/docker/Dockerfile.oktopus
@@ -69,6 +72,7 @@ services:
 
   nginx:
     image: ${OKTOPUS_NGINX_IMAGE:-ghcr.io/camyil-89/oktopus/nginx:latest}
+    restart: unless-stopped
     build:
       context: .
       dockerfile: deploy/docker/Dockerfile.nginx

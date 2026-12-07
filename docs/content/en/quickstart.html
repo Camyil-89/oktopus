@@ -10,7 +10,7 @@
               <li><strong>postgresql</strong> — operational data: users, proxy settings, ACL rules, sessions, and other metadata the API reads and writes.</li>
               <li><strong>clickhouse</strong> — high-volume proxy access log and analytics for reports; written by the proxy, queried by the API for the access log UI.</li>
             </ul>
-            <p>PostgreSQL and ClickHouse are published <strong>on localhost only</strong> (ports from <code>.env</code>).</p>
+            <p>PostgreSQL and ClickHouse are published <strong>on localhost only</strong> (ports from <code>.env</code>). Every service uses <code>restart: unless-stopped</code>: Docker restarts containers after crashes and brings the stack back after a host reboot (until you stop the containers yourself).</p>
 
             <h2 id="qs-req">Requirements</h2>
             <ul>
