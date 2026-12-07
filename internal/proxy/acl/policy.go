@@ -41,23 +41,52 @@ func PolicyRequestFromConnect(ctx context.Context, hostPort string) PolicyReques
 	}
 }
 
+// PolicyEvalContext — контекст с MITM/CONNECT полями и auth (req.Context() приоритетнее ctx middleware).
+func PolicyEvalContext(ctx context.Context, req *stdhttp.Request) context.Context {
+	if req != nil && req.Context() != nil {
+		return req.Context()
+	}
+	if ctx != nil {
+		return ctx
+	}
+	return context.Background()
+}
+
 // PolicyRequestFromHTTP собирает поля из *http.Request (богаче: URL, Host, path, SNI из контекста MITM).
 func PolicyRequestFromHTTP(ctx context.Context, req *stdhttp.Request) PolicyRequest {
-	tools := observe.RequestToolsFor(ctx, req)
-	host := observe.PolicyHostFromRequest(req, tools.SNI())
+	policyCtx := PolicyEvalContext(ctx, req)
+	tools := observe.RequestToolsFor(policyCtx, req)
+	host := strings.TrimSpace(observe.PolicyHostFromRequest(req, tools.SNI()))
+	if host == "" {
+		if hp := observe.CONNECTDestHostPortFromContext(policyCtx); hp != "" {
+			host = hostOnly(hp)
+		}
+	}
+	if host == "" {
+		host = strings.TrimSpace(observe.MITMClientHelloSNIFromContext(policyCtx))
+	}
 	path := tools.Path()
 	if path == "" {
 		path = "/"
 	}
 	src := ParseClientIP(req.RemoteAddr)
 	if src == nil {
+		src = ParseClientIP(observe.RemoteAddrFromContext(policyCtx))
+	}
+	if src == nil {
 		src = ParseClientIP(observe.RemoteAddrFromContext(ctx))
 	}
+	dstPort := httpDstPort(req)
+	if dstPort == 0 {
+		if hp := observe.CONNECTDestHostPortFromContext(policyCtx); hp != "" {
+			dstPort = ParseDstPort(hp)
+		}
+	}
 	return PolicyRequest{
-		Host:    strings.TrimSpace(host),
+		Host:    host,
 		Path:    path,
 		SrcIP:   src,
-		DstPort: httpDstPort(req),
+		DstPort: dstPort,
 	}
 }
 

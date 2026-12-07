@@ -57,10 +57,12 @@ func Proxy(ctx context.Context, cfg Config, outReq *stdhttp.Request, sink Client
 	}
 	defer outRes.Body.Close()
 
-	if d := cfg.Hooks.RunHTTPResponse(outReq.Context(), outReq, outRes); d.Handled() {
-		upstream.Close()
-		_ = sink.WritePolicy(outReq.Context(), outReq, d)
-		return true, nil
+	if outRes.StatusCode != stdhttp.StatusSwitchingProtocols && cfg.Hooks != nil {
+		if d := cfg.Hooks.RunHTTPResponse(outReq.Context(), outReq, outRes); d.Handled() {
+			upstream.Close()
+			_ = sink.WritePolicy(outReq.Context(), outReq, d)
+			return true, nil
+		}
 	}
 
 	legs, err := sink.DeliverUpstream(ctx, outReq, outRes)

@@ -96,6 +96,9 @@ func HTTPResponseMiddleware(runner *Runner, rec accesslog.Recorder, enabled bool
 		if req == nil || res == nil || !observe.ACLAllowPassed(req.Context()) {
 			return hooks.AllowDecision()
 		}
+		if res.StatusCode == stdhttp.StatusSwitchingProtocols {
+			return hooks.AllowDecision()
+		}
 		aclDec, _ := observe.ACLDecisionFrom(req.Context())
 
 		if runner == nil || runner.Empty() {

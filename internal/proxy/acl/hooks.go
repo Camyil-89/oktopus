@@ -47,8 +47,12 @@ func (e *Engine) connectMiddleware(rec accesslog.Recorder) hooks.ConnectMiddlewa
 
 func (e *Engine) httpRequestMiddleware(rec accesslog.Recorder, recordPolicyOnHTTPAllow bool) hooks.HTTPRequestMiddleware {
 	return func(ctx context.Context, req *stdhttp.Request) hooks.Decision {
-		id, _ := authIdentity(ctx)
-		res := e.EvaluatePolicy(ctx, id, PolicyRequestFromHTTP(ctx, req), nil)
+		policyCtx := PolicyEvalContext(ctx, req)
+		id, ok := authIdentity(policyCtx)
+		if !ok {
+			id, _ = authIdentity(ctx)
+		}
+		res := e.EvaluatePolicy(policyCtx, id, PolicyRequestFromHTTP(ctx, req), nil)
 		parts := metricsDecideParts(res.Prepare, res.Engine, res.Timing)
 		user := metricsUser(ctx)
 		source := metricsSource(ctx, req)
