@@ -125,7 +125,9 @@ func TestBatcherCapsBatchesWhileFlushIsBlocked(t *testing.T) {
 		for range 7 {
 			b.Record(accesslog.Entry{})
 		}
-		b.WaitQueueDepthAtLeast(7)
+		for b.QueueDepth() < 7 {
+			synctest.Wait()
+		}
 		depth := b.QueueDepth()
 		close(release)
 		b.Close()
@@ -159,20 +161,20 @@ func TestBatcherReusesBufferDuringHighTraffic(t *testing.T) {
 		b.Record(accesslog.Entry{RuleRef: "a1"})
 		b.Record(accesslog.Entry{RuleRef: "a2"})
 		first := <-flushed
+		b.Record(accesslog.Entry{RuleRef: "b1"})
 		proceed <- struct{}{}
 		synctest.Wait()
-		b.Record(accesslog.Entry{RuleRef: "b2"})
 		b.Record(accesslog.Entry{RuleRef: "b2"})
 		second := <-flushed
 		b.Record(accesslog.Entry{RuleRef: "c1"})
 		b.Record(accesslog.Entry{RuleRef: "c2"})
 		proceed <- struct{}{}
 		third := <-flushed
+		if first.start == second.start || first.start != third.start {
 			t.Fatal("third batch must reuse the completed first batch's buffer")
 		}
 		if third.refs != [2]string{"c1", "c2"} {
 			t.Fatalf("reused buffer contains %v", third.refs)
-		}
 		}
 	})
 }
