@@ -29,6 +29,10 @@ export CLICKHOUSE_PASSWORD="${CLICKHOUSE_PASSWORD:-oktopus}"
 export OKTOPUS_JWT_SECRET="${OKTOPUS_JWT_SECRET:-ci-jwt-secret}"
 export OKTOPUS_ADMIN_USERNAME="${OKTOPUS_ADMIN_USERNAME:-admin}"
 export OKTOPUS_ADMIN_PASSWORD="${OKTOPUS_ADMIN_PASSWORD:-admin}"
+# Укороченные таймауты proxy-probe (локальный lab; см. attack-and-tests/setup/probe_timeouts.go).
+export OKTOPUS_PROBE_TIMEOUT="${OKTOPUS_PROBE_TIMEOUT:-2s}"
+export OKTOPUS_PROBE_CONNECT_TIMEOUT="${OKTOPUS_PROBE_CONNECT_TIMEOUT:-2s}"
+export OKTOPUS_PROBE_TLS_TIMEOUT="${OKTOPUS_PROBE_TLS_TIMEOUT:-1s}"
 
 if [[ "${CI_SKIP_COMPOSE:-}" != "1" ]]; then
   echo "==> docker compose: ${SERVICES[*]}"

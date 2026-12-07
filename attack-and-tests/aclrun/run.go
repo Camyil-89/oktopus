@@ -103,6 +103,14 @@ func RunEvaluateSuite(s Suite, args []string) int {
 		}
 		defer stopHTTPLab()
 	}
+	if casesNeedConnectLab(s.Cases) {
+		stopConnect, err := startACLConnectLab()
+		if err != nil {
+			log.Printf("%s: connect lab: %v", s.Name, err)
+			return 1
+		}
+		defer stopConnect()
+	}
 
 	caPath := filepath.Join(s.POCDir, ".probe-ca.crt")
 	if err := client.DownloadCACert(caPath); err != nil {
@@ -198,6 +206,16 @@ func RunCompileSuite(s CompileSuite, args []string) int {
 	}
 	setup.SetProbeCAPath(caPath)
 
+	if casesNeedConnectLab(s.Smoke) {
+		stopConnect, err := startACLConnectLab()
+		if err != nil {
+			log.Printf("%s: connect lab: %v", s.Name, err)
+			log.Println("RESULT: FAIL")
+			return 1
+		}
+		defer stopConnect()
+	}
+
 	failed := false
 	for _, tc := range s.Smoke {
 		if runEvaluateCase(client, tc) {
@@ -255,6 +273,19 @@ func runEvaluateCase(client *setup.Client, tc Case) bool {
 		return true
 	}
 	log.Printf("  OK   %s evaluate (allowed=%v)", tc.Name, res.Allowed)
+	return false
+}
+
+func casesNeedConnectLab(cases []Case) bool {
+	for _, tc := range cases {
+		if tc.SkipProxy || !tc.WantAllowed {
+			continue
+		}
+		if tc.ProxyMode == setup.ProxyProbeHTTP {
+			continue
+		}
+		return true
+	}
 	return false
 }
 

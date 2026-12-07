@@ -1,4 +1,4 @@
-acl bank dstdomain example.com
+acl bank dstdomain allow.localhost
 acl devs ldap_group Developers
 acl all all
 http_access allow all

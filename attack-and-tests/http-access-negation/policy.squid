@@ -1,4 +1,4 @@
-acl blocked dstdomain neverssl.com
+acl blocked dstdomain deny.localhost
 acl all all
 http_access allow !blocked
 http_access deny all

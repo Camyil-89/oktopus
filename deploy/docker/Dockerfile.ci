@@ -30,5 +30,8 @@ COPY scripts/ci-backend-integration.sh /src/scripts/ci-backend-integration.sh
 RUN chmod +x /src/scripts/ci-backend-integration.sh
 ENV OKTOPUS_BIN=/out/oktopus
 ENV CI_SKIP_COMPOSE=1
+ENV OKTOPUS_PROBE_TIMEOUT=2s
+ENV OKTOPUS_PROBE_CONNECT_TIMEOUT=2s
+ENV OKTOPUS_PROBE_TLS_TIMEOUT=1s
 WORKDIR /src
 ENTRYPOINT ["/src/scripts/ci-backend-integration.sh"]

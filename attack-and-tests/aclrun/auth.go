@@ -63,6 +63,13 @@ func RunProxyAuthSuite(s AuthSuite, args []string) int {
 	}
 	log.Printf("%s: политика опубликована, %d auth-кейсов", s.Name, len(s.Cases))
 
+	stopConnect, err := startACLConnectLab()
+	if err != nil {
+		log.Printf("%s: connect lab: %v", s.Name, err)
+		return 1
+	}
+	defer stopConnect()
+
 	failed := false
 	for _, mode := range proxyConnectModesAll {
 		log.Printf("%s: connect=%s", s.Name, mode)

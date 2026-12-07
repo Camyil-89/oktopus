@@ -1,7 +1,7 @@
 # src: evaluate + прокси с клиента 127.0.0.1
 acl deny_loop src 127.0.0.1
 acl allow_net src 127.0.0.0/8
-acl ok dstdomain example.com
+acl ok dstdomain allow.localhost
 acl all all
 http_access deny deny_loop
 http_access allow allow_net

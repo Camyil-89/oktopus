@@ -24,13 +24,6 @@ func SetProbeCAPath(path string) {
 	probeCAPath = strings.TrimSpace(path)
 }
 
-// Таймауты интеграционных ACL-probe (не PoC атак).
-const proxyProbeTimeout = 5 * time.Second
-
-const connectResponseTimeout = 4 * time.Second
-
-const proxyTLSProbeTimeout = 2 * time.Second
-
 // EnableProxyACLTest включает прокси и auth (политика уже опубликована).
 func (c *Client) EnableProxyACLTest(connectMode string) (listen string, err error) {
 	users := ProxyAuthUser + ":" + ProxyAuthPass

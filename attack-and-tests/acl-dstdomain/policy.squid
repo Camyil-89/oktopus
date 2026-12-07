@@ -1,6 +1,6 @@
-acl exact dstdomain neverssl.com
-acl suffix dstdomain .example.com
-acl wild dstdomain *.wordpress.com
+acl exact dstdomain deny.localhost
+acl suffix dstdomain .allow.localhost
+acl wild dstdomain *.wild.localhost
 acl all all
 http_access deny exact
 http_access deny suffix

@@ -2,17 +2,6 @@ package aclrun
 
 import "oktopus/attack-and-tests/setup"
 
-// Домены с нормальным DNS (быстрый resolve, живые origin на 443 где нужен allow-probe).
-const (
-	domainBlocked  = "neverssl.com"
-	domainAllow    = "example.com"
-	domainAllowAlt = "iana.org"
-	domainSuffix   = "www.example.com"
-	domainWildApex = "wordpress.com"
-	domainWildSub  = "www.wordpress.com"
-	dstTestNet     = "203.0.113.9"
-)
-
 // RunAllItem — один тест в очереди run-all-acl.
 type RunAllItem struct {
 	Eval    *Suite
@@ -55,8 +44,8 @@ func HTTPAccessChain() Suite {
 		Name:   "http-access-chain",
 		POCDir: POCDir("http-access-chain"),
 		Cases: []Case{
-			{Name: "deny listed host", Input: setup.EvaluateInput{SNI: domainBlocked, Path: "/", DstPort: 443}, WantAllowed: false},
-			{Name: "allow other host", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/", DstPort: 443}, WantAllowed: true},
+			{Name: "deny listed host", Input: setup.EvaluateInput{SNI: domainBlocked, Path: "/", DstPort: ACLConnectTLSPort}, WantAllowed: false},
+			{Name: "allow other host", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/", DstPort: ACLConnectTLSPort}, WantAllowed: true},
 		},
 	}
 }
@@ -66,8 +55,8 @@ func HTTPAccessNegation() Suite {
 		Name:   "http-access-negation",
 		POCDir: POCDir("http-access-negation"),
 		Cases: []Case{
-			{Name: "blocked host deny", Input: setup.EvaluateInput{SNI: domainBlocked, Path: "/"}, WantAllowed: false},
-			{Name: "other host allow via !blocked", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/"}, WantAllowed: true},
+			{Name: "blocked host deny", Input: setup.EvaluateInput{SNI: domainBlocked, Path: "/", DstPort: ACLConnectTLSPort}, WantAllowed: false},
+			{Name: "other host allow via !blocked", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/", DstPort: ACLConnectTLSPort}, WantAllowed: true},
 		},
 	}
 }
@@ -77,7 +66,7 @@ func ACLAll() Suite {
 		Name:   "acl-all",
 		POCDir: POCDir("acl-all"),
 		Cases: []Case{
-			{Name: "allow any", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/x", DstPort: 443}, WantAllowed: true},
+			{Name: "allow any", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/x", DstPort: ACLConnectTLSPort}, WantAllowed: true},
 		},
 	}
 }
@@ -87,9 +76,9 @@ func ACLSrc() Suite {
 		Name:   "acl-src",
 		POCDir: POCDir("acl-src"),
 		Cases: []Case{
-			{Name: "deny 127.0.0.1", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/", SrcIP: "127.0.0.1"}, WantAllowed: false},
-			{Name: "allow other 127.0.0.x", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/", SrcIP: "127.0.0.2"}, WantAllowed: true, SkipProxy: true},
-			{Name: "unknown src deny", Input: setup.EvaluateInput{SNI: domainAllowAlt, Path: "/", SrcIP: "10.0.3.1"}, WantAllowed: false, SkipProxy: true},
+			{Name: "deny 127.0.0.1", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/", DstPort: ACLConnectTLSPort, SrcIP: "127.0.0.1"}, WantAllowed: false},
+			{Name: "allow other 127.0.0.x", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/", DstPort: ACLConnectTLSPort, SrcIP: "127.0.0.2"}, WantAllowed: true, SkipProxy: true},
+			{Name: "unknown src deny", Input: setup.EvaluateInput{SNI: domainAllowAlt, Path: "/", DstPort: ACLConnectTLSPort, SrcIP: "10.0.3.1"}, WantAllowed: false, SkipProxy: true},
 		},
 	}
 }
@@ -99,8 +88,8 @@ func ACLDst() Suite {
 		Name:   "acl-dst",
 		POCDir: POCDir("acl-dst"),
 		Cases: []Case{
-			{Name: "dst via sni literal deny", Input: setup.EvaluateInput{SNI: dstTestNet, Path: "/"}, WantAllowed: false},
-			{Name: "ok domain allow", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/"}, WantAllowed: true},
+			{Name: "dst via sni literal deny", Input: setup.EvaluateInput{SNI: dstTestNet, Path: "/", DstPort: ACLConnectTLSPort}, WantAllowed: false},
+			{Name: "ok domain allow", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/", DstPort: ACLConnectTLSPort}, WantAllowed: true},
 		},
 	}
 }
@@ -110,11 +99,11 @@ func ACLDstDomain() Suite {
 		Name:   "acl-dstdomain",
 		POCDir: POCDir("acl-dstdomain"),
 		Cases: []Case{
-			{Name: "exact deny", Input: setup.EvaluateInput{SNI: domainBlocked, Path: "/"}, WantAllowed: false},
-			{Name: "suffix child deny", Input: setup.EvaluateInput{SNI: domainSuffix, Path: "/"}, WantAllowed: false},
-			{Name: "wildcard apex not matched allow", Input: setup.EvaluateInput{SNI: domainWildApex, Path: "/"}, WantAllowed: true},
-			{Name: "wildcard child deny", Input: setup.EvaluateInput{SNI: domainWildSub, Path: "/"}, WantAllowed: false},
-			{Name: "unknown allow", Input: setup.EvaluateInput{SNI: domainAllowAlt, Path: "/"}, WantAllowed: true},
+			{Name: "exact deny", Input: setup.EvaluateInput{SNI: domainBlocked, Path: "/", DstPort: ACLConnectTLSPort}, WantAllowed: false},
+			{Name: "suffix child deny", Input: setup.EvaluateInput{SNI: domainSuffix, Path: "/", DstPort: ACLConnectTLSPort}, WantAllowed: false},
+			{Name: "wildcard apex not matched allow", Input: setup.EvaluateInput{SNI: domainWildApex, Path: "/", DstPort: ACLConnectTLSPort}, WantAllowed: true},
+			{Name: "wildcard child deny", Input: setup.EvaluateInput{SNI: domainWildSub, Path: "/", DstPort: ACLConnectTLSPort}, WantAllowed: false},
+			{Name: "unknown allow", Input: setup.EvaluateInput{SNI: domainAllowAlt, Path: "/", DstPort: ACLConnectTLSPort}, WantAllowed: true},
 		},
 	}
 }
@@ -147,7 +136,7 @@ func ACLURLRegex() Suite {
 }
 
 func ACLLdapGroup() Suite {
-	probe := setup.EvaluateInput{SNI: domainAllow, Path: "/", DstPort: 443}
+	probe := setup.EvaluateInput{SNI: domainAllow, Path: "/", DstPort: ACLConnectTLSPort}
 	return Suite{
 		Name:      "acl-ldap-group",
 		POCDir:    POCDir("acl-ldap-group"),
@@ -167,7 +156,7 @@ func SSLVerify() CompileSuite {
 		Name:   "ssl-verify",
 		POCDir: POCDir("ssl-verify"),
 		Smoke: []Case{
-			{Name: "http_access still allows", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/"}, WantAllowed: true},
+			{Name: "http_access still allows", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/", DstPort: ACLConnectTLSPort}, WantAllowed: true},
 		},
 	}
 }
@@ -177,7 +166,7 @@ func DelayAccess() CompileSuite {
 		Name:   "delay-access",
 		POCDir: POCDir("delay-access"),
 		Smoke: []Case{
-			{Name: "http_access allow", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/"}, WantAllowed: true},
+			{Name: "http_access allow", Input: setup.EvaluateInput{SNI: domainAllow, Path: "/", DstPort: ACLConnectTLSPort}, WantAllowed: true},
 		},
 	}
 }

@@ -22,7 +22,8 @@ const (
 	LDAPDevGroupDeny    = "deny_all"
 )
 
-const proxyAuthProbeDest = "example.com:443"
+// proxyAuthProbeDest — loopback TLS lab (aclrun/startACLConnectLab), без внешнего DNS.
+const proxyAuthProbeDest = "allow.localhost:9443"
 
 // CheckLDAPDevReachable — TCP до dev OpenLDAP (docker-compose.dev.yml).
 func CheckLDAPDevReachable() error {

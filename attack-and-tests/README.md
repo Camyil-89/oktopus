@@ -4,6 +4,8 @@
 
 Тестовый прокси: инстанс **`attack-and-tests`** на **`127.0.0.1:9000`** (создаётся/находится через `setup.EnsureTestInstance()` — см. [`setup/`](./setup/)).
 
+CONNECT allow-probe не ходят в интернет: поднимается loopback lab (**`127.0.0.1:9443`** TLS и порты для `acl-port`), имена вида **`*.localhost`** в `policy.squid`. В CI таймауты probe короче через `OKTOPUS_PROBE_*` (см. `scripts/ci-backend-integration.sh`).
+
 Итог каждого прогона: **`RESULT: OK`** или **`RESULT: FAIL`**.
 
 Общие флаги API: `-api`, `-api-user`, `-api-pass`. PoC дополнительно: `-skip-setup`, `-proxy` (по умолчанию `127.0.0.1:9000`).

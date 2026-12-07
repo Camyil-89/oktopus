@@ -1,5 +1,5 @@
 acl bad dst 203.0.113.0/24
-acl ok dstdomain example.com
+acl ok dstdomain allow.localhost
 acl all all
 http_access deny bad
 http_access allow ok
