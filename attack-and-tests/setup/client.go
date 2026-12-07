@@ -58,7 +58,9 @@ func (c *Client) Login(username, password string) error {
 	return nil
 }
 
-// ApplyProxyTestProfile включает прокси, auth и режим CONNECT, публикует ACL.
+// ApplyProxyTestProfile публикует ACL, сбрасывает inspect и включает прокси (auth + connect_mode).
+// Сначала политика и inspect: после PoC с deny loopback на dst иначе MITM поднимается
+// со старым ACL до PUT policy — WebSocket upgrade внутри TLS получает 403.
 func (c *Client) ApplyProxyTestProfile(connectMode, aclText string) (listen string, err error) {
 	if _, err := c.EnsureTestInstance(); err != nil {
 		return "", err
@@ -67,17 +69,17 @@ func (c *Client) ApplyProxyTestProfile(connectMode, aclText string) (listen stri
 	if connectMode != "mitm" && connectMode != "tunnel" {
 		return "", fmt.Errorf("connect_mode must be mitm or tunnel, got %q", connectMode)
 	}
-	users := ProxyAuthUser + ":" + ProxyAuthPass
-	listen, err = c.EnableProxyStaticAuth(connectMode, users)
-	if err != nil {
-		return "", err
-	}
 	if err := c.PublishPolicy(aclText); err != nil {
 		return "", fmt.Errorf("acl policy: %w", err)
 	}
 	// run-all-acl оставляет правила Lua-инспекции; в MITM они включаются и ломают PoC без inspect.
 	if err := c.SyncInspectRules(nil); err != nil {
 		return "", fmt.Errorf("inspect clear: %w", err)
+	}
+	users := ProxyAuthUser + ":" + ProxyAuthPass
+	listen, err = c.EnableProxyStaticAuth(connectMode, users)
+	if err != nil {
+		return "", err
 	}
 	return listen, nil
 }

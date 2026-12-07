@@ -18,9 +18,10 @@ import (
 
 func runProxyLoad(args []string) int {
 	fs := flag.NewFlagSet("load", flag.ExitOnError)
-	urlFlag := fs.String("url", "", "URL для GET через прокси (обязательно)")
+	urlFlag := fs.String("url", "", "URL для GET (обязательно)")
 	workers := fs.Int("workers", 10, "число параллельных воркеров")
-	proxyAddr := fs.String("proxy", "127.0.0.1:8080", "HTTP-прокси host:port (в PowerShell: -proxy=\"127.0.0.1:8080\")")
+	direct := fs.Bool("direct", false, "напрямую к -url, без HTTP-прокси (baseline перед прогоном через -proxy)")
+	proxyAddr := fs.String("proxy", "127.0.0.1:8080", "HTTP-прокси host:port; off/none/пусто = напрямую (в PowerShell: -proxy=\"127.0.0.1:8080\")")
 	proxyAuth := fs.String("proxy-auth", "", "login:password (приоритет над proxy-user); пусто = собрать из proxy-user")
 	proxyUser := fs.String("proxy-user", "user", "логин Proxy-Authorization (dev LDAP: user, user2)")
 	proxyPass := fs.String("proxy-password", "user", "пароль для proxy-user")
@@ -36,7 +37,8 @@ func runProxyLoad(args []string) int {
 
 	if *urlFlag == "" {
 		fmt.Fprintln(os.Stderr, "load: укажите -url, например:")
-		fmt.Fprintln(os.Stderr, "  go run ./cmd load -url=https://example.com/ -workers=10")
+		fmt.Fprintln(os.Stderr, "  go run ./cmd load -url=http://127.0.0.1:53002/load -direct -workers=128")
+		fmt.Fprintln(os.Stderr, "  go run ./cmd load -url=https://example.com/ -proxy=\"127.0.0.1:8080\" -workers=10")
 		fmt.Fprintln(os.Stderr, "  go run ./cmd load -url=https://example.com/ -proxy-user=user2 -proxy-password=user2")
 		return 2
 	}
@@ -51,19 +53,28 @@ func runProxyLoad(args []string) int {
 		log.Printf("load: на Windows при workers=%d без -target-rps возможны TIME_WAIT и исчерпание портов; рекомендуется -target-rps=1000 -max-conns=64", *workers)
 	}
 
-	proxyURL, err := parseLoadProxyURL(*proxyAddr)
-	if err != nil {
-		log.Printf("load: %v", err)
-		return 2
-	}
-	authCreds, err := resolveProxyCredentials(*proxyAuth, *proxyUser, *proxyPass)
-	if err != nil {
-		log.Printf("load: %v", err)
-		return 2
-	}
-	if err := applyProxyAuth(proxyURL, authCreds); err != nil {
-		log.Printf("load: %v", err)
-		return 2
+	viaDirect := loadViaDirect(*direct, *proxyAddr)
+	var proxyURL *url.URL
+	proxyLabel := *proxyAddr
+	var authCreds string
+	if viaDirect {
+		proxyLabel = "direct"
+	} else {
+		var err error
+		proxyURL, err = parseLoadProxyURL(*proxyAddr)
+		if err != nil {
+			log.Printf("load: %v", err)
+			return 2
+		}
+		authCreds, err = resolveProxyCredentials(*proxyAuth, *proxyUser, *proxyPass)
+		if err != nil {
+			log.Printf("load: %v", err)
+			return 2
+		}
+		if err := applyProxyAuth(proxyURL, authCreds); err != nil {
+			log.Printf("load: %v", err)
+			return 2
+		}
 	}
 
 	maxConns := loadMaxConns(*workers, *maxConnsFlag)
@@ -72,20 +83,28 @@ func runProxyLoad(args []string) int {
 	probeClient := newLoadHTTPClient(proxyURL, maxConns)
 	probeClient.Timeout = 8 * time.Second
 
-	log.Printf("load: probe: GET %s через прокси %q …", *urlFlag, proxyURL.Host)
+	if viaDirect {
+		log.Printf("load: probe: GET %s напрямую …", *urlFlag)
+	} else {
+		log.Printf("load: probe: GET %s через прокси %q …", *urlFlag, proxyURL.Host)
+	}
 	probeDeny, probeErr := probeGET(probeClient, *urlFlag)
 	if probeErr != nil {
-		log.Printf("load: probe через прокси %s: %v", *proxyAddr, probeErr)
+		if viaDirect {
+			log.Printf("load: probe напрямую: %v", probeErr)
+		} else {
+			log.Printf("load: probe через прокси %s: %v", *proxyAddr, probeErr)
+		}
 		return 1
 	}
-	if probeDeny && *targetRPS == 0 {
+	if !viaDirect && probeDeny && *targetRPS == 0 {
 		log.Printf("load: probe deny — каждый HTTPS-запрос = новое TCP к прокси; без -target-rps на Windows часто всплеск RPS и пауза (TIME_WAIT)")
 	}
 
 	pacer := newLoadPacer(*targetRPS)
 
 	fmt.Fprintf(os.Stdout, "load: proxy=%s url=%s workers=%d max_conns=%d target_rps=%d duration=%s",
-		*proxyAddr, *urlFlag, *workers, maxConns, *targetRPS, *duration)
+		proxyLabel, *urlFlag, *workers, maxConns, *targetRPS, *duration)
 	if authCreds != "" {
 		user, _, _ := strings.Cut(authCreds, ":")
 		fmt.Fprintf(os.Stdout, " proxy_auth_user=%q", user)
@@ -107,9 +126,26 @@ func runProxyLoad(args []string) int {
 		log.Printf("load: предупреждение: fail=%d (часто connectex/TIME_WAIT на Windows — уменьшите workers или -max-conns)", fail)
 	}
 	if *pingSamples > 0 {
-		runLoadPingCompare(*urlFlag, client, *pingSamples)
+		if viaDirect {
+			runLoadPingDirect(*urlFlag, client, *pingSamples)
+		} else {
+			runLoadPingCompare(*urlFlag, client, *pingSamples)
+		}
 	}
 	return 0
+}
+
+// loadViaDirect: -direct или -proxy=off|none|пусто.
+func loadViaDirect(directFlag bool, proxyAddr string) bool {
+	if directFlag {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(proxyAddr)) {
+	case "", "off", "none", "-":
+		return true
+	default:
+		return false
+	}
 }
 
 func newLoadHTTPClient(proxyURL *url.URL, maxConns int) *http.Client {
@@ -134,6 +170,12 @@ type loadLatencyStats struct {
 	min     time.Duration
 	max     time.Duration
 	avg     time.Duration
+}
+
+func runLoadPingDirect(resourceURL string, client *http.Client, samples int) {
+	fmt.Fprintf(os.Stdout, "load: ping direct (1 goroutine, n=%d, warmup=1)\n", samples)
+	st := measureLoadLatency(client, resourceURL, samples)
+	printLoadLatencyLine("direct", st)
 }
 
 func runLoadPingCompare(resourceURL string, proxyClient *http.Client, samples int) {

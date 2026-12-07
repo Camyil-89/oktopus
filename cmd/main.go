@@ -33,12 +33,12 @@ func printUsage() {
 
 Команды:
   serve    прокси + API (миграции БД при старте)
-  load     нагрузочный GET через HTTP-прокси
+  load     нагрузочный GET (напрямую или через HTTP-прокси)
 
 Примеры:
   go run ./cmd serve
-  go run ./cmd load -url=https://example.com/ -workers=10 -duration=10s
-  go run ./cmd load -url=http://127.0.0.1:53002/load -proxy="127.0.0.1:8080" -workers=32
+  go run ./cmd load -url=http://127.0.0.1:53002/load -direct -workers=128 -duration=30s
+  go run ./cmd load -url=https://example.com/ -proxy="127.0.0.1:8080" -workers=10 -duration=10s
 
 `)
 }
